@@ -43,9 +43,9 @@ real app, captured at phone size (390 × 844) from a scripted game.
     <td width="33%" valign="top"><img src="docs/walkthrough/07-player-menu.png" alt="Host's menu for a player: make a seeker, make host, remove from lobby" width="100%"></td>
   </tr>
   <tr>
-    <td valign="top"><b>Everyone sets up.</b> A name, a small profile picture (tap the circle) and a role. The green dot means a player is connected. Only the host gets <i>Start game</i>, and only once there is a seeker and a hider.</td>
+    <td valign="top"><b>Everyone sets up.</b> A name and a small profile picture (tap the circle). Nobody picks a side: the host sets how many seekers there are, and that many players are picked at random when the game starts. The green dot means a player is connected. Only the host gets <i>Start game</i>, and only once there are enough players: the seekers, and one to find.</td>
     <td valign="top"><b>Guests wait for the host.</b> They see the same rules and players, read-only.</td>
-    <td valign="top"><b>The host is in charge.</b> The ••• menu on any player switches their role, hands over the host role, or removes them. The server enforces it, not just the app.</td>
+    <td valign="top"><b>The host is in charge.</b> The ••• menu on any player hands over the host role or removes them, and during a game moves them to the other side. The server enforces it, not just the app.</td>
   </tr>
 </table>
 
@@ -56,6 +56,8 @@ real app, captured at phone size (390 × 844) from a scripted game.
     <td width="33%" valign="top"><img src="docs/walkthrough/04-play-area.png" alt="Game settings sheet with a six-corner play area drawn on a map, a 30 minute time limit and a 30 second head start" width="100%"></td>
     <td valign="top">
       <b>Draw the play area.</b> The host taps the map to place corners. Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners. The area updates live, and a shape whose edges cross can't be saved.
+      <br><br>
+      <b>Seekers.</b> How many players seek: 1 by default, up to 10. They are picked at random when the game starts, and everyone else hides.
       <br><br>
       <b>Time limit and head start.</b> Seekers wait out the head start while hiders' positions stay hidden. The clock starts when seekers set off; the hiders win if it runs out.
       <br><br>
@@ -115,7 +117,7 @@ real app, captured at phone size (390 × 844) from a scripted game.
     <td valign="top">
       <b>Built for patchy signal.</b> When the connection drops, the game keeps showing the last known positions with their age, reconnects on its own and resumes the same player. Nobody is kicked out by a dead zone.
       <br><br>
-      <b>Game over.</b> The round ends when every hider is found, time runs out, or the host ends it. Everyone sees the result, and who was found when, until the host takes the group back to the lobby; only the host has that button. Everyone gets their starting role back.
+      <b>Game over.</b> The round ends when every hider is found, time runs out, or the host ends it. Everyone sees the result, and who was found when, until the host takes the group back to the lobby; only the host has that button. Back in the lobby nobody is on a side, and the next game picks new seekers.
     </td>
   </tr>
 </table>
@@ -179,8 +181,9 @@ npm run simulate -- --no-build    # reuse dist/
 npm run simulate -- --no-open     # don't open the browser
 ```
 
-The first phone is the host and a seeker; **Phones** and **Seekers** in the
-bar change the numbers, and **New game** starts again in a new lobby. Every
+The first phone is the host, and the game picks its seekers at random like
+any other; **Phones** and **Seekers** in the bar change the numbers, and
+**New game** starts again in a new lobby. Every
 phone stands, walks or runs at random within 350 m of the middle
 (`?lat=..&lng=..` in the address moves the middle), and the panel on the right
 shows where each one really is, to set against what the phones are shown.
@@ -514,8 +517,14 @@ the app. Server settings, as environment variables:
 
 Whoever creates a lobby is its host (the server gives the creator a secret
 host key, kept with their session). In the pregame lobby everyone sets a
-name, a small profile picture and a role; the host sets the rules and starts.
+name and a small profile picture; the host sets the rules and starts.
 
+- **Seekers**: the host sets how many (1 by default, up to 10). Nobody picks
+  a side: when the host starts the game the server picks that many players
+  at random, each as likely as the next, and everyone else hides. A game
+  needs one more player than it has seekers, and a player who is away from
+  the app isn't picked while enough others are there. Back in the lobby the
+  sides are cleared, and the next game picks again.
 - **Play area**: the host draws a polygon on a map (tap to place corners, drag
   to move, tap a corner to remove it, tap a hollow handle to add one). Players
   outside it are flagged to everyone and told the way back. The inside test
@@ -548,9 +557,10 @@ name, a small profile picture and a role; the host sets the rules and starts.
   no more exactly: a hider who is caught joins the seekers, and shouldn't
   arrive knowing better than them where the rest are.
 - **Chat**: the speech-bubble button opens one conversation for everyone in
-  the lobby, both sides, before, during and after a game, and beside it a
-  chat for your own side that the other side is never sent. Changing sides
-  (a hider who is caught, a role changed in the lobby) leaves the old
+  the lobby, both sides, before, during and after a game, and from the
+  moment a game picks its sides, beside it a chat for your own side that the
+  other side is never sent. Changing sides (a hider who is caught, a player
+  the host moves across) leaves the old
   side's chat behind and starts the new side's from that moment, so
   nobody reads what a side said before they were on it. A message can
   carry a picture: the phone shrinks it to at most 1280 pixels and about
@@ -597,8 +607,8 @@ name, a small profile picture and a role; the host sets the rules and starts.
   the app: Chrome's own Install button where the browser has one, otherwise
   the steps (Share → Add to Home Screen on an iPhone, the browser menu on
   Android). It's shown once, and never in the installed app.
-- The host can move players between roles, hand over the host role, remove
-  players, end the game and start another round. The server enforces all of
+- The host can hand over the host role, remove players, end the game and
+  start another round, and during a game move a player to the other side. The server enforces all of
   this, not just the UI.
 
 Map tiles come from OpenStreetMap (free, attribution shown on the map). Tiles

@@ -58,8 +58,9 @@ const SIDES = {
  * The lobby's chats: one conversation everyone in the lobby shares, seekers
  * and hiders alike, and one for this player's own side that the other side
  * never gets. A switch at the top goes between them (`tab`: 'all' or
- * 'side'), with a count on the one not showing. Before, during and after a
- * game. Newest at the bottom, with the box to write in under it. A message
+ * 'side'), with a count on the one not showing. Before a game there are no
+ * sides (`side` is null: the seekers are picked when it starts), so there is
+ * only everyone's chat and no switch. Newest at the bottom, with the box to write in under it. A message
  * is words, a picture, or both; a picture is compressed on this phone before
  * it's sent (utils/chatImage.js) and opens full screen when tapped.
  */
@@ -155,7 +156,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                         <IonButton data-testid="chat-close" onClick={onClose}>Close</IonButton>
                     </IonButtons>
                 </IonToolbar>
-                <div className="chat-tabs">
+                {side && <div className="chat-tabs">
                     <IonSegment
                         className={`role-segment chat-tab-switch${onSide ? ' chat-tab-switch--side' : ''}`}
                         value={tab}
@@ -171,7 +172,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                             <IonLabel>{own.name}{!onSide && unreadElsewhere > 0 && count(unreadElsewhere)}</IonLabel>
                         </IonSegmentButton>
                     </IonSegment>
-                </div>
+                </div>}
             </IonHeader>
 
             <IonContent ref={contentRef} className="ion-padding chat-content">

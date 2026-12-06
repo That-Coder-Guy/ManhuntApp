@@ -23,6 +23,7 @@ Repository: `That-Coder-Guy/ManhuntApp` on GitHub. Work goes straight to `main`.
 - [[Decisions]]: choices made, and why
 
 ## Features
+- [[Random seekers]]
 - [[Found mechanic]]
 - [[Hider seeker info]]
 - [[Jamming]]

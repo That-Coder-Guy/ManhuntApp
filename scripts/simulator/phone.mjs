@@ -159,23 +159,24 @@
 
         busy = true;
         try {
-            // Once per game: this phone's name and side
+            // Once per game: this phone's name
             if (!store.getItem('sim.ready'))
             {
-                const answer = await ask('update-player', { name: config.name, is_seeker: config.seeker });
+                const answer = await ask('update-player', { name: config.name });
                 if (answer?.status === 'success') store.setItem('sim.ready', '1');
                 return;
             }
 
-            // The host's phone starts the game, once, when everyone is in and
-            // has taken their side. After that the lobby is the player's to run
+            // The host's phone starts the game, once, when everyone is in; the
+            // game picks its seekers at random, as many as the simulator asked
+            // for. After that the lobby is the player's to run
             if (!config.start || store.getItem('sim.started')) return;
             const here = players.filter((p) => p.connected);
             const allIn = config.names.every((name) => here.some((p) => p.name === name));
-            if (!allIn || here.filter((p) => p.is_seeker).length !== config.seekers) return;
+            if (!allIn) return;
 
             store.setItem('sim.started', '1');
-            await ask('update-settings', { settings: config.settings });
+            await ask('update-settings', { settings: { ...config.settings, seeker_count: config.seekers } });
             const started = await ask('start-game');
             if (started?.status !== 'success') store.removeItem('sim.started');
         } finally {

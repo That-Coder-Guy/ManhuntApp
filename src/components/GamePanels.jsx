@@ -4,7 +4,7 @@ import { warningOutline, flash, flashOutline, chevronDown } from 'ionicons/icons
 import useNow from '../hooks/useNow';
 import { formatDistance } from '../utils/geo';
 import {
-    formatClock, formatDuration, describeSettings, playAreaStatus, gameClock, foundStatus, jamView, jamSettings,
+    formatClock, formatDuration, describeSettings, playAreaStatus, gameClock, foundStatus, jamView, jamSettings, formatSeekers,
     FOUND_RANGE_DEFAULT_M, SEEKER_INFO_DEFAULT, JAM_DEFAULTS, HIDER_BLUR_DEFAULT_M
 } from '../utils/game';
 import { playerName } from '../utils/players';
@@ -12,7 +12,7 @@ import { playerName } from '../utils/players';
 /** One fixed-height row summarising the rules; opens the settings sheet */
 export function SettingsRow({ settings, isHost, onOpen })
 {
-    const { playArea, timeLimit, headStart, foundRange, seekerInfo, jamming, hiderBlur } = describeSettings(settings);
+    const { seekers, playArea, timeLimit, headStart, foundRange, seekerInfo, jamming, hiderBlur } = describeSettings(settings);
     // The found range, seeker info, jamming and hider positions only show when the host changed them, to keep the line short
     const customBlur = (settings?.hider_blur_m ?? HIDER_BLUR_DEFAULT_M) !== HIDER_BLUR_DEFAULT_M;
     const customRange = (settings?.found_range_m ?? FOUND_RANGE_DEFAULT_M) !== FOUND_RANGE_DEFAULT_M;
@@ -31,7 +31,7 @@ export function SettingsRow({ settings, isHost, onOpen })
             <IonLabel>
                 <h2>Game settings</h2>
                 <p className="player-freshness" data-testid="settings-summary">
-                    {[playArea, timeLimit, headStart !== 'None' && `${headStart} head start`, customRange && `found ≤ ${foundRange}`, customInfo && seekerInfo,
+                    {[seekers, playArea, timeLimit, headStart !== 'None' && `${headStart} head start`, customRange && `found ≤ ${foundRange}`, customInfo && seekerInfo,
                         customBlur && hiderBlur, customJam && jamming]
                         .filter(Boolean).join(' · ')}
                 </p>
@@ -328,7 +328,7 @@ export function FoundFooter({ game, settings, location, seekerInfo, clockOffset,
  * The bar under the lobby and the game-over screen: the host's next action,
  * or what everyone else is waiting for. Always the same height.
  */
-export function PhaseFooter({ phase, isHost, hostName, canStart, hostActions })
+export function PhaseFooter({ phase, isHost, hostName, canStart, seekerCount = 1, playersNeeded = 2, hostActions })
 {
     const [isBusy, setIsBusy] = useState(false);
     const [error, setError] = useState('');
@@ -348,6 +348,11 @@ export function PhaseFooter({ phase, isHost, hostName, canStart, hostActions })
     }
 
     const waitingFor = hostName ? `Waiting for ${hostName}` : 'Waiting for the host';
+    // Nobody picks a side: the seekers are drawn when the game starts
+    const picked = `${formatSeekers(seekerCount)} will be picked at random`;
+    const tooFew = seekerCount === 1
+        ? 'Needs at least 2 players: one to seek, one to hide'
+        : `Needs at least ${playersNeeded} players for ${formatSeekers(seekerCount)}`;
 
     return (
         <div className="phase-footer" data-testid="phase-footer">
@@ -356,7 +361,7 @@ export function PhaseFooter({ phase, isHost, hostName, canStart, hostActions })
                     <IonButton expand="block" data-testid="start-game" disabled={!canStart || isBusy} onClick={() => run(hostActions.startGame)}>
                         {isBusy ? 'Starting…' : 'Start game'}
                     </IonButton>
-                    <p className="phase-footer-hint">{canStart ? 'Everyone gets the rules when you start' : 'Needs at least one seeker and one hider'}</p>
+                    <p className="phase-footer-hint" data-testid="start-hint">{canStart ? picked : tooFew}</p>
                 </>
             )}
             {isHost && phase === 'ended' && (
@@ -364,13 +369,16 @@ export function PhaseFooter({ phase, isHost, hostName, canStart, hostActions })
                     <IonButton expand="block" data-testid="reset-game" disabled={isBusy} onClick={() => run(hostActions.resetGame)}>
                         Back to the lobby
                     </IonButton>
-                    <p className="phase-footer-hint">Everyone gets their starting role back</p>
+                    <p className="phase-footer-hint">New seekers are picked for the next game</p>
                 </>
             )}
             {!isHost && (
-                <p className="phase-footer-waiting" data-testid="waiting-for-host">
-                    {phase === 'lobby' ? `${waitingFor} to start the game` : `${waitingFor} to go back to the lobby`}
-                </p>
+                <>
+                    <p className="phase-footer-waiting" data-testid="waiting-for-host">
+                        {phase === 'lobby' ? `${waitingFor} to start the game` : `${waitingFor} to go back to the lobby`}
+                    </p>
+                    {phase === 'lobby' && <p className="phase-footer-hint" data-testid="start-hint">{picked}</p>}
+                </>
             )}
             <IonToast isOpen={!!error} message={error} duration={4000} onDidDismiss={() => setError('')} />
         </div>

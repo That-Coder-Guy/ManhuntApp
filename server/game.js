@@ -11,6 +11,7 @@ const PHASE = Object.freeze({
 });
 
 const LIMITS = Object.freeze({
+    seekerCountMax: 10,
     timeLimitMaxS: 3 * 60 * 60,
     headStartMaxS: 10 * 60,
     foundRangeMinM: 10,   // tighter than phone GPS can tell apart
@@ -42,6 +43,9 @@ const LIMITS = Object.freeze({
 });
 
 const DEFAULT_SETTINGS = Object.freeze({
+    // How many players seek. Nobody picks a side: when the host starts the
+    // game this many are chosen at random, and everyone else hides
+    seeker_count: 1,
     geofence: null,       // { points: [{ latitude, longitude }, ...] } or null for no play area
     time_limit_s: 0,      // 0 = no limit
     head_start_s: 0,      // seekers wait this long after the start
@@ -93,6 +97,12 @@ function applySettings(current, update)
             // Keep only the coordinates, whatever else the client sent
             next.geofence = { points: points.map(({ latitude, longitude }) => ({ latitude, longitude })) };
         }
+    }
+
+    if ('seeker_count' in update)
+    {
+        if (!isWholeInRange(update.seeker_count, 1, LIMITS.seekerCountMax)) return { error: 'Number of seekers is invalid' };
+        next.seeker_count = update.seeker_count;
     }
 
     if ('time_limit_s' in update)
@@ -158,6 +168,29 @@ function applySettings(current, update)
 
     return { settings: next };
 }
+
+/**
+ * Who seeks: `count` of the players, chosen at random, every player as
+ * likely as the next. Always leaves someone to hide: with too few players
+ * for that, fewer are chosen (none of one player, or of nobody).
+ * `random` is Math.random or a stand-in, for tests.
+ */
+function pickSeekers(players, count, random = Math.random)
+{
+    const pool = [...players];
+    const wanted = Math.max(0, Math.min(Math.floor(count) || 0, pool.length - 1));
+    // The first steps of a Fisher-Yates shuffle: each place is filled from
+    // those not yet chosen
+    for (let i = 0; i < wanted; i++)
+    {
+        const j = i + Math.min(pool.length - i - 1, Math.floor(random() * (pool.length - i)));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, wanted);
+}
+
+/** How many players a game with this many seekers needs: them, and one to find */
+const playersNeeded = (seekerCount) => seekerCount + 1;
 
 /**
  * Where a hider's jammer stands. A jam charges from the moment the seekers
@@ -444,9 +477,9 @@ function cleanChatChannel(channel)
  * what was said since they came onto it: `side_from` is the number the next
  * message had at that moment (numbers, not times: two things in the same
  * millisecond still have an order). Changing sides, or joining late, never
- * hands over what a side said before. So a seeker can't
- * read the hiders' plans by turning hider for a moment in the lobby, and a
- * hider who is caught joins the seekers with none of their talk either.
+ * hands over what a side said before. So a hider who is caught joins the
+ * seekers with none of their talk, and loses the hiders'; and when a game is
+ * over, what its sides said doesn't carry into the next one's.
  */
 function seesChatMessage(message, player)
 {
@@ -491,7 +524,8 @@ function isValidAvatar(avatar)
 }
 
 module.exports = {
-    PHASE, LIMITS, DEFAULT_SETTINGS, SEEKER_INFO_MODES, applySettings, isOutOfBounds, isValidAvatar, distanceMeters,
+    PHASE, LIMITS, DEFAULT_SETTINGS, SEEKER_INFO_MODES, applySettings, pickSeekers, playersNeeded,
+    isOutOfBounds, isValidAvatar, distanceMeters,
     nearestSeeker, seekerInfoFor, jamStatus, isJamming,
     BLUR, FIX_HISTORY_MS, hiderSpeed, nextBlurShare, blurredPosition, cleanChatText, cleanChatImage,
     CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage

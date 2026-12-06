@@ -253,11 +253,19 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         {
             programmaticRef.current = false;
             // Kept centred on you: a move of ours that ended anywhere else
-            // (a slide and a zoom that overlapped, say) is put right
-            const at = latest.current.you;
-            if (!followRef.current || map._animatingZoom || !hasPosition(at)) return;
-            const off = map.latLngToContainerPoint(toLatLng(at)).distanceTo(map.getSize().divideBy(2));
-            if (off > 2) setTimeout(() => { if (followRef.current) centreRef.current?.(); });
+            // (a slide and a zoom that overlapped, say) is put right. Looked
+            // at a moment later, and only once the map has stopped: a slide
+            // cut short by the next one also ends here, and answering that
+            // with another slide cut the new one short in turn, without end,
+            // so the map crawled and never arrived
+            setTimeout(() =>
+            {
+                const at = latest.current.you;
+                if (!followRef.current || !hasPosition(at)) return;
+                if (map._animatingZoom || map._panAnim?._inProgress) return; // still moving: its own end comes back here
+                const off = map.latLngToContainerPoint(toLatLng(at)).distanceTo(map.getSize().divideBy(2));
+                if (off > 2) centreRef.current?.();
+            });
         });
         // A centring asked for mid-zoom, now that the zoom has landed (after
         // this event's own moveend, which would take the move for the player's)

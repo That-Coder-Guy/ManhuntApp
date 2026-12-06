@@ -5,10 +5,12 @@ import {
 } from '@ionic/react';
 import PlayAreaMap from './PlayAreaMap';
 import {
-    formatDuration, formatArea, jamSettings, alertDistance, FOUND_RANGE_DEFAULT_M, SEEKER_INFO_DEFAULT, HIDER_BLUR_DEFAULT_M
+    formatDuration, formatArea, jamSettings, alertDistance, seekerCount, FOUND_RANGE_DEFAULT_M, SEEKER_INFO_DEFAULT, HIDER_BLUR_DEFAULT_M
 } from '../utils/game';
 import { polygonArea, polygonProblem, POLYGON_LIMITS } from '../../shared/geofence.js';
 
+// How many players seek; the rest hide
+const SEEKER_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const TIME_LIMITS_MIN = [0, 10, 15, 20, 30, 45, 60, 90, 120];
 const HEAD_STARTS_S = [0, 30, 60, 120, 180, 300];
 const FOUND_RANGES_M = [10, 25, 50, 75, 100, 150, 200, 300];
@@ -67,6 +69,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
         onRequestLocation?.();
     }
     const problem = fenceOn ? polygonProblem(points) : null;
+    const seekers = seekerCount(draft);
     const seekerInfo = draft?.seeker_info ?? SEEKER_INFO_DEFAULT;
     // The alert distance, and the distances on offer for it: none past the found range
     const foundRange = draft?.found_range_m ?? FOUND_RANGE_DEFAULT_M;
@@ -143,6 +146,28 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                         {isHost ? 'Settings are fixed once the game starts' : 'Only the host can change these'}
                     </p>
                 )}
+
+                <h3 className="settings-section">Seekers</h3>
+                <IonList inset className="settings-list">
+                    <IonItem>
+                        <IonSelect
+                            label="Seekers"
+                            data-testid="seeker-count"
+                            interface="action-sheet"
+                            value={seekers}
+                            disabled={!editable}
+                            onIonChange={(e) => setDraft((d) => ({ ...d, seeker_count: e.detail.value }))}
+                        >
+                            {SEEKER_COUNTS.map((n) => (
+                                <IonSelectOption key={n} value={n}>{String(n)}</IonSelectOption>
+                            ))}
+                        </IonSelect>
+                    </IonItem>
+                </IonList>
+                <p className="settings-note" data-testid="seeker-count-note">
+                    {seekers === 1 ? 'One player is' : `${seekers} players are`} picked at random to seek when the game
+                    starts, and everyone else hides. It takes at least {seekers + 1} players.
+                </p>
 
                 <h3 className="settings-section">Play area</h3>
                 <IonList inset className="settings-list">

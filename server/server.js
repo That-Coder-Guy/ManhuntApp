@@ -12,7 +12,7 @@ const { isAllowedOrigin } = require('./origins');
 const {
     PHASE, LIMITS, DEFAULT_SETTINGS, applySettings, isOutOfBounds, isValidAvatar, distanceMeters, nearestSeeker, seekerInfoFor, jamStatus, isJamming,
     BLUR, FIX_HISTORY_MS, hiderSpeed, nextBlurShare, blurredPosition, cleanChatText, cleanChatImage,
-    chatSide, cleanChatChannel, seesChatMessage
+    chatSide, cleanChatChannel, seesChatMessage, pickSeekers, playersNeeded
 } = require('./game');
 const { cleanSubscription, createPushSender } = require('./push');
 
@@ -30,6 +30,9 @@ const DEFAULTS = {
     blurRecheckMs: 5000,              // how soon to look again at a hider who is being shown more exactly than a still one
     maxPlayersPerLobby: 50,
     maxNameLength: 30,
+    // (players, count, lobbyId) => the players to seek, or nothing to leave
+    // it to chance. Only tests set this: a game's seekers are picked at random
+    pickSeekers: null,
 };
 
 // cors' `origin` option takes (origin, callback); Socket.IO uses the same package
@@ -428,14 +431,35 @@ function createGameServer(options = {})
         endGame(lobbyId, result);
     }
 
+    /**
+     * Who seeks this game: as many as the host set, chosen at random from
+     * the players who are here now (one away from the app isn't sent off to
+     * seek while there are enough who aren't). `config.pickSeekers` can
+     * choose instead: tests use it to say who seeks.
+     */
+    function chooseSeekers(lobbyId, lobby)
+    {
+        const everyone = [...lobby.players.entries()].map(([token, player]) => ({ token, player }));
+        const count = Math.min(lobby.settings.seeker_count, everyone.length - 1);
+        const asked = config.pickSeekers?.(everyone.map(({ token, player }) => ({ token, player_id: player.player_id, name: player.name })), count, lobbyId);
+        if (Array.isArray(asked))
+        {
+            const tokens = new Set(asked.map((one) => one?.token));
+            const chosen = everyone.filter(({ token }) => tokens.has(token));
+            if (chosen.length && chosen.length < everyone.length) return chosen.map(({ player }) => player);
+        }
+        const here = everyone.filter(({ player }) => player.connected);
+        return pickSeekers(here.length > count ? here : everyone, count).map(({ player }) => player);
+    }
+
     function startGame(lobbyId, lobby)
     {
         const now = Date.now();
         const headStartEnds = now + lobby.settings.head_start_s * 1000;
-        // Found hiders turn into seekers; this is what "Back to the lobby" restores
+        const seekers = new Set(chooseSeekers(lobbyId, lobby));
         for (const p of lobby.players.values())
         {
-            p.role_at_start = p.is_seeker;
+            changeSide(lobby, p, seekers.has(p));
             clearJam(p); // every jammer starts uncharged
         }
         lobby.phase = PHASE.PLAYING;
@@ -734,19 +758,14 @@ function createGameServer(options = {})
             reply(ack, { status: 'success' });
         });
 
-        on('update-player', ({ name, is_seeker: isSeeker }, ack, currentLobby, p) =>
+        // A player's name. Not their side: nobody picks that (the seekers
+        // are chosen at random when the game starts), and one sent is ignored
+        on('update-player', ({ name }, ack, currentLobby, p) =>
         {
             const hasName = typeof name === 'string' && name.trim().length > 0;
-            const hasRole = typeof isSeeker === 'boolean';
-            if (!hasName && !hasRole) return reply(ack, { status: 'validation_error' });
-            // Roles are picked before the game; after that only the host moves people
-            if (hasRole && currentLobby.phase !== PHASE.LOBBY && isSeeker !== p.is_seeker)
-            {
-                return reply(ack, { status: 'role_locked', description: 'Roles are locked once the game starts.' });
-            }
+            if (!hasName) return reply(ack, { status: 'validation_error' });
 
-            if (hasName) p.name = name.trim().slice(0, config.maxNameLength);
-            if (hasRole) changeSide(currentLobby, p, isSeeker);
+            p.name = name.trim().slice(0, config.maxNameLength);
             scheduleBroadcast(lobbyId);
             reply(ack, { status: 'success', player_data: publicPlayerData(currentLobby, token, p, Date.now(), { own: true }) });
         });
@@ -787,6 +806,10 @@ function createGameServer(options = {})
             if (!to) return reply(ack, { status: 'validation_error', description: 'There is no such chat.' });
             // Named, never worked out from the sender's side: a hider caught
             // while writing must not have their message land with the seekers
+            if (to !== 'all' && currentLobby.phase === PHASE.LOBBY)
+            {
+                return reply(ack, { status: 'wrong_side', description: 'The seekers’ and hiders’ chats open when the game starts.' });
+            }
             if (to !== 'all' && to !== chatSide(p))
             {
                 return reply(ack, { status: 'wrong_side', description: `You’re not one of the ${to} now, so that wasn’t sent.` });
@@ -928,10 +951,17 @@ function createGameServer(options = {})
         on('start-game', (data, ack, currentLobby) =>
         {
             if (currentLobby.phase !== PHASE.LOBBY) return reply(ack, { status: 'wrong_phase', description: 'The game has already started.' });
-            const roles = [...currentLobby.players.values()].map((p) => p.is_seeker);
-            if (!roles.includes(true) || !roles.includes(false))
+            // Enough players for the seekers the host asked for, and someone for them to find
+            const seekerCount = currentLobby.settings.seeker_count;
+            const needed = playersNeeded(seekerCount);
+            if (currentLobby.players.size < needed)
             {
-                return reply(ack, { status: 'need_both_roles', description: 'You need at least one seeker and one hider.' });
+                return reply(ack, {
+                    status: 'need_more_players',
+                    description: seekerCount === 1
+                        ? 'You need at least 2 players: one to seek and one to hide.'
+                        : `You need at least ${needed} players for ${seekerCount} seekers.`
+                });
             }
             startGame(lobbyId, currentLobby);
             reply(ack, { status: 'success' });
@@ -950,12 +980,15 @@ function createGameServer(options = {})
             clearGameTimers(currentLobby);
             currentLobby.phase = PHASE.LOBBY;
             currentLobby.game = null;
-            // Everyone goes back to the role they started the round with
+            // Nobody is on a side between games: the next one picks its seekers
+            // afresh, and what either side said in this one stays with it
             for (const p of currentLobby.players.values())
             {
-                if (typeof p.role_at_start === 'boolean') changeSide(currentLobby, p, p.role_at_start);
-                delete p.role_at_start;
+                p.is_seeker = false;
+                p.side_from = currentLobby.next_message_id;
                 clearJam(p);
+                const socket = p.socket_id && io.sockets.sockets.get(p.socket_id);
+                if (socket) socket.emit('chat-history', { messages: chatFor(currentLobby, p) });
             }
             scheduleBroadcast(lobbyId);
             reply(ack, { status: 'success' });
@@ -965,6 +998,11 @@ function createGameServer(options = {})
         {
             const [, target] = findPlayer(currentLobby, playerId);
             if (!target || typeof isSeeker !== 'boolean') return reply(ack, { status: 'validation_error' });
+            // Before a game there are no sides to move anyone between
+            if (currentLobby.phase !== PHASE.PLAYING)
+            {
+                return reply(ack, { status: 'wrong_phase', description: 'Seekers are picked at random when the game starts.' });
+            }
             if (changeSide(currentLobby, target, isSeeker)) armJam(currentLobby, target, Date.now());
             endIfNoHiders(lobbyId, currentLobby, { reason: 'all_found', winner: 'seekers' });
             scheduleBroadcast(lobbyId);

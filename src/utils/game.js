@@ -35,6 +35,7 @@ export function formatArea(squareMetres)
 
 // Mirrors the server (server/game.js): the defaults for the found range,
 // for what hiders learn about the seekers, and for jamming
+export const SEEKER_COUNT_DEFAULT = 1;
 export const FOUND_RANGE_DEFAULT_M = 50;
 export const SEEKER_INFO_DEFAULT = 'distance';
 export const SEEKER_ALERT_DEFAULT_M = 100;
@@ -62,6 +63,15 @@ export function jamSettings(settings)
     };
 }
 
+/** How many seekers the host has set: chosen at random when the game starts */
+export const seekerCount = (settings) => settings?.seeker_count ?? SEEKER_COUNT_DEFAULT;
+
+/** How many players that needs: the seekers, and one for them to find (server/game.js) */
+export const playersNeeded = (settings) => seekerCount(settings) + 1;
+
+/** "1 seeker", "3 seekers" */
+export const formatSeekers = (count) => `${count} ${count === 1 ? 'seeker' : 'seekers'}`;
+
 /** One-line descriptions of each setting, for the summary card */
 export function describeSettings(settings)
 {
@@ -69,6 +79,7 @@ export function describeSettings(settings)
     const jam = jamSettings(settings);
     const blur = settings?.hider_blur_m ?? HIDER_BLUR_DEFAULT_M;
     return {
+        seekers: formatSeekers(seekerCount(settings)),
         playArea: fence ? formatArea(polygonArea(fence.points)) : 'Anywhere',
         timeLimit: formatDuration(settings?.time_limit_s, 'No limit'),
         headStart: formatDuration(settings?.head_start_s),

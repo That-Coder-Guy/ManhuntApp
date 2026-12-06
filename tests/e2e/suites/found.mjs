@@ -79,14 +79,17 @@ check(await near.page.locator('[data-phase="ended"]').count() === 1, 'the result
 await shot(host.page, 'game-over-host');
 await shot(near.page, 'game-over-guest');
 
-// --- The host brings everyone back; starting roles return ---
+// --- The host brings everyone back; the sides are cleared ---
 await host.page.locator('[data-testid="reset-game"]').click();
 for (const [who, p] of [['host', host.page], ['Maya', near.page], ['Priya', far.page]]) {
   check(await waitFor(p, () => document.querySelector('[data-phase="lobby"]')), `${who} is back in the pregame lobby`);
 }
-const roleOf = (p) => p.locator('ion-segment-button.segment-button-checked').innerText();
-check((await roleOf(near.page)).trim() === 'Hider' && (await roleOf(far.page)).trim() === 'Hider', 'Maya and Priya are hiders again', `${await roleOf(near.page)} / ${await roleOf(far.page)}`);
-check((await roleOf(host.page)).trim() === 'Seeker', 'Hank is still the seeker');
+// Nobody is on a side between games: the next one picks its seekers afresh
+const listed = await text(near.page, '[data-testid="lobby-players"]');
+check(!/Seeker|Hider/.test(listed), 'back in the lobby nobody is on a side', listed.replace(/\s+/g, ' '));
+check(await host.page.locator('[data-testid="role-seeker"], [data-testid="role-hider"]').count() === 0, 'and there is no side to pick');
+check(/1 seeker will be picked at random/.test(await text(host.page, '[data-testid="start-hint"]')), 'the host is told a seeker will be picked', await text(host.page, '[data-testid="start-hint"]'));
+check(/1 seeker will be picked at random/.test(await text(near.page, '[data-testid="start-hint"]')), 'and so is everyone else', await text(near.page, '[data-testid="start-hint"]'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 await browser.close();

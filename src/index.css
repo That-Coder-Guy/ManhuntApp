@@ -714,10 +714,6 @@ ion-button.button-disabled {
 }
 
 /* ===== ROLE SEGMENT ===== */
-.role-switcher {
-  margin-block: var(--space-3);
-}
-
 ion-segment.role-segment {
   --background: var(--ink-2);
   position: relative;
@@ -778,7 +774,6 @@ ion-segment.role-segment::before {
   pointer-events: none;
 }
 
-ion-segment.role-segment--hider::before,
 ion-segment.track-mode--map::before {
   transform: translateX(100%);
 }

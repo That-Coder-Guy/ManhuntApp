@@ -6,11 +6,13 @@ import useNow from '../hooks/useNow';
 import { playerFreshness, playerName } from '../utils/players';
 
 /**
- * Everyone in the lobby with their picture, role and host badge. For the
- * host, each other player gets a menu: switch role, make host, remove.
- * `showFreshness` adds "updated 12s ago" (during a game).
+ * Everyone in the lobby with their picture and host badge, and once a game
+ * has picked its seekers (`showRoles`), their side. For the host, each other
+ * player gets a menu: make host, remove, and during a game (`canMove`) move
+ * them to the other side. `showFreshness` adds "updated 12s ago" (during a
+ * game).
  */
-function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, showFreshness = false })
+function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, showFreshness = false, showRoles = true, canMove = false })
 {
     const now = useNow(1000, showFreshness);
     const [menuFor, setMenuFor] = useState(null);
@@ -36,7 +38,7 @@ function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, s
                     const { fresh, offline, label } = playerFreshness(player, now);
                     const meta = [
                         isPlayerHost && 'Host',
-                        player.is_seeker ? 'Seeker' : 'Hider',
+                        showRoles && (player.is_seeker ? 'Seeker' : 'Hider'),
                         showFreshness ? label : offline && 'Offline'
                     ].filter(Boolean).join(' · ');
 
@@ -83,14 +85,14 @@ function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, s
                 header={target ? playerName(target) : ''}
                 cssClass="player-actions"
                 buttons={target ? [
-                    {
+                    canMove && {
                         text: target.is_seeker ? 'Make a hider' : 'Make a seeker',
                         handler: () => run(() => hostActions.setRole(target.player_id, !target.is_seeker))
                     },
                     { text: 'Make host', handler: () => run(() => hostActions.transferHost(target.player_id)) },
                     { text: 'Remove from lobby', role: 'destructive', handler: () => setConfirmKick(target) },
                     { text: 'Cancel', role: 'cancel' }
-                ] : []}
+                ].filter(Boolean) : []}
                 onDidDismiss={() => setMenuFor(null)}
             />
 

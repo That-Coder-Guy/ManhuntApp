@@ -39,9 +39,20 @@ const subscription = (name) => ({
 });
 const sockets = [];
 
+// A game picks its seekers at random. Most tests here need to know who
+// seeks, so the server is given a picker that chooses the players a test
+// named with seek(), and leaves it to chance when it named none
+const wantedSeekers = new Set();
+const seek = (...joined) => joined.forEach((one) => wantedSeekers.add(one.data.player_token));
+const pickSeekers = (players) =>
+{
+    const named = players.filter((p) => wantedSeekers.has(p.token));
+    return named.length ? named : null;
+};
+
 before(async () => {
     if (skip) return;
-    game = createGameServer({ distDir: null, broadcastIntervalMs: 20, blurRecheckMs: 100, maxPlayersPerLobby: 3, cleanupIntervalMs: 60_000, push: fakePush });
+    game = createGameServer({ distDir: null, broadcastIntervalMs: 20, blurRecheckMs: 100, maxPlayersPerLobby: 3, cleanupIntervalMs: 60_000, push: fakePush, pickSeekers });
     await new Promise((resolve) => game.server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${game.server.address().port}`;
 });
@@ -148,9 +159,10 @@ test('validates location and player updates', { skip }, async () => {
 
     const renamed = await ack(socket, 'update-player', { name: `  ${'x'.repeat(50)}  ` });
     assert.equal(renamed.player_data.name.length, 30);
-    assert.equal((await ack(socket, 'update-player', { is_seeker: true })).player_data.is_seeker, true);
     assert.equal((await ack(socket, 'update-player', { name: '   ' })).status, 'validation_error');
-    assert.equal((await ack(socket, 'update-player', { is_seeker: 'yes' })).status, 'validation_error');
+    // Nobody picks their own side: one sent on its own is refused, and one sent with a name is ignored
+    assert.equal((await ack(socket, 'update-player', { is_seeker: true })).status, 'validation_error');
+    assert.equal((await ack(socket, 'update-player', { name: 'Sly', is_seeker: true })).player_data.is_seeker, false);
 });
 
 test('broadcasts lobby state to everyone, coalescing bursts', { skip }, async () => {
@@ -253,7 +265,7 @@ test('host settings are validated and only change before the game', { skip }, as
         settings: { geofence: { points: square.map((p) => ({ ...p, junk: 'dropped' })) }, time_limit_s: 1800, head_start_s: 60 }
     });
     assert.equal(ok.status, 'success');
-    assert.deepEqual(ok.settings, { geofence: { points: square }, time_limit_s: 1800, head_start_s: 60, found_range_m: 50, seeker_info: 'distance', seeker_alert_m: 100, jam_enabled: true, jam_duration_s: 60, jam_charge_s: 900, hider_blur_m: 25 }, 'only coordinates are kept');
+    assert.deepEqual(ok.settings, { seeker_count: 1, geofence: { points: square }, time_limit_s: 1800, head_start_s: 60, found_range_m: 50, seeker_info: 'distance', seeker_alert_m: 100, jam_enabled: true, jam_duration_s: 60, jam_charge_s: 900, hider_blur_m: 25 }, 'only coordinates are kept');
 
     const bowtie = [square[0], square[2], square[1], square[3]];
     for (const bad of [{ geofence: { points: square.slice(0, 2) } }, { geofence: { points: bowtie } },
@@ -272,30 +284,98 @@ test('host settings are validated and only change before the game', { skip }, as
     // Partial update keeps the rest
     await ack(host.socket, 'update-settings', { settings: { geofence: null, found_range_m: 100, seeker_info: 'nearby', seeker_alert_m: 250, jam_duration_s: 30 } });
     // (the alert was asked for at 250 m: where an alert is all hiders get, it is brought down to the found range)
-    assert.deepEqual(game.lobbies.get(lobbyId).settings, { geofence: null, time_limit_s: 1800, head_start_s: 60, found_range_m: 100, seeker_info: 'nearby', seeker_alert_m: 100, jam_enabled: true, jam_duration_s: 30, jam_charge_s: 900, hider_blur_m: 25 });
+    assert.deepEqual(game.lobbies.get(lobbyId).settings, { seeker_count: 1, geofence: null, time_limit_s: 1800, head_start_s: 60, found_range_m: 100, seeker_info: 'nearby', seeker_alert_m: 100, jam_enabled: true, jam_duration_s: 30, jam_charge_s: 900, hider_blur_m: 25 });
 });
 
-test('starting needs both roles, then locks self role changes', { skip }, async () => {
+test('starting needs enough players, and nobody picks a side before or after', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
-    const guest = await join({ lobby_id: lobbyId });
-    assert.equal((await ack(host.socket, 'start-game')).status, 'need_both_roles');
+    const players = game.lobbies.get(lobbyId).players;
+    // One player can't play: there would be nobody to find
+    const alone = await ack(host.socket, 'start-game');
+    assert.deepEqual([alone.status, alone.description], ['need_more_players', 'You need at least 2 players: one to seek and one to hide.']);
 
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    const guest = await join({ lobby_id: lobbyId });
+    // Before the game there are no sides: the host can't put anyone on one
+    assert.equal((await ack(host.socket, 'set-role', { player_id: guest.data.player_id, is_seeker: true })).status, 'wrong_phase');
+    assert.ok([...players.values()].every((p) => p.is_seeker === false));
+
+    // Two seekers need a third player to find
+    await ack(host.socket, 'update-settings', { settings: { seeker_count: 2 } });
+    const short = await ack(host.socket, 'start-game');
+    assert.deepEqual([short.status, short.description], ['need_more_players', 'You need at least 3 players for 2 seekers.']);
+    assert.equal(game.lobbies.get(lobbyId).phase, 'lobby');
+    await ack(host.socket, 'update-settings', { settings: { seeker_count: 1 } });
+
+    seek(host);
     assert.equal((await ack(host.socket, 'start-game')).status, 'success');
     assert.equal(game.lobbies.get(lobbyId).phase, 'playing');
+    assert.deepEqual([players.get(host.data.player_token).is_seeker, players.get(guest.data.player_token).is_seeker], [true, false]);
 
-    assert.equal((await ack(guest.socket, 'update-player', { is_seeker: true })).status, 'role_locked');
-    assert.equal((await ack(guest.socket, 'update-player', { name: 'Still fine' })).status, 'success', 'names can change');
-    // The host can still move people (a caught hider joins the seekers)
+    assert.equal((await ack(guest.socket, 'update-player', { name: 'Still fine', is_seeker: true })).player_data.is_seeker, false, 'names can change, sides can\'t');
+    // During a game the host can still move people (a caught hider who didn't say so)
     assert.equal((await ack(host.socket, 'set-role', { player_id: guest.data.player_id, is_seeker: true })).status, 'success');
-    assert.equal(game.lobbies.get(lobbyId).players.get(guest.data.player_token).is_seeker, true);
+    assert.equal(players.get(guest.data.player_token).is_seeker, true);
     assert.equal((await ack(host.socket, 'update-settings', { settings: { time_limit_s: 60 } })).status, 'wrong_phase');
+});
+
+test('the seekers are picked at random when the game starts, as many as the host set', { skip }, async () => {
+    // (no seek() here: this is the game's own pick)
+    const sides = async (seekerCount) => {
+        const { lobbyId, host } = await hostedLobby();
+        const others = [await join({ lobby_id: lobbyId }), await join({ lobby_id: lobbyId })];
+        const saved = await ack(host.socket, 'update-settings', { settings: { seeker_count: seekerCount } });
+        assert.deepEqual([saved.status, saved.settings.seeker_count], ['success', seekerCount]);
+        const started = nextState(others[0].socket, (s) => s.phase === 'playing');
+        assert.equal((await ack(host.socket, 'start-game')).status, 'success');
+        const state = await started;
+        return { lobbyId, host, others, state, seekers: state.players.filter((p) => p.is_seeker).map((p) => p.player_id) };
+    };
+
+    // One of three, then two of three: the rest hide, and every phone is told who is who
+    assert.equal((await sides(1)).seekers.length, 1);
+    const two = await sides(2);
+    assert.equal(two.seekers.length, 2);
+    assert.equal(two.state.players.length, 3);
+
+    // Not always the same player: over many games each of the three gets a turn
+    const picked = new Set();
+    for (let round = 0; round < 40 && picked.size < 3; round++) picked.add((await sides(1)).seekers[0]);
+    assert.equal(picked.size, 3, 'every player was the seeker in some game');
+
+    // Back in the lobby nobody is on a side, and the next game picks again
+    const { lobbyId, host } = two;
+    await ack(host.socket, 'end-game');
+    await ack(host.socket, 'reset-game');
+    const lobby = game.lobbies.get(lobbyId);
+    assert.ok([...lobby.players.values()].every((p) => p.is_seeker === false));
+    await ack(host.socket, 'start-game');
+    assert.equal([...lobby.players.values()].filter((p) => p.is_seeker).length, 2);
+
+    // What isn't a number of seekers is refused
+    const { host: other } = await hostedLobby();
+    for (const bad of [0, 11, 1.5, '2', null, -1]) {
+        assert.equal((await ack(other.socket, 'update-settings', { settings: { seeker_count: bad } })).status, 'validation_error', JSON.stringify(bad));
+    }
+});
+
+test('a player away from the app isn\'t sent off to seek while enough others are here', { skip }, async () => {
+    for (let round = 0; round < 12; round++) {
+        const { lobbyId, host } = await hostedLobby();
+        const here = await join({ lobby_id: lobbyId });
+        const away = await join({ lobby_id: lobbyId });
+        away.socket.disconnect();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        await ack(host.socket, 'start-game');
+        const players = game.lobbies.get(lobbyId).players;
+        assert.equal(players.get(away.data.player_token).is_seeker, false, `round ${round}`);
+        assert.equal([players.get(host.data.player_token), players.get(here.data.player_token)].filter((p) => p.is_seeker).length, 1);
+    }
 });
 
 test('positions are hidden before the game and hiders stay hidden during the head start', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
     const hider = await join({ lobby_id: lobbyId });
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     await ack(hider.socket, 'update-location', { latitude: 39.19, longitude: -96.58 });
     await ack(host.socket, 'update-location', { latitude: 39.2, longitude: -96.58 });
 
@@ -321,7 +401,7 @@ test('positions are hidden before the game and hiders stay hidden during the hea
 test('the time limit ends the game for the hiders; the host can end and reset', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
     await join({ lobby_id: lobbyId });
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     await ack(host.socket, 'update-settings', { settings: { time_limit_s: 1 } });
     await ack(host.socket, 'start-game');
     const ended = await nextState(host.socket, (s) => s.phase === 'ended', 4000);
@@ -340,7 +420,7 @@ test('the time limit ends the game for the hiders; the host can end and reset', 
 test('out-of-bounds is flagged against the play area during a game', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
     const runner = await join({ lobby_id: lobbyId });
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     // ~220 m square around the host
     await ack(host.socket, 'update-settings', { settings: { geofence: { points: [
         { latitude: 39.191, longitude: -96.581 }, { latitude: 39.191, longitude: -96.579 },
@@ -417,7 +497,7 @@ async function foundGame() {
     const { lobbyId, host } = await hostedLobby();
     const near = await join({ lobby_id: lobbyId });
     const far = await join({ lobby_id: lobbyId });
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     // Seekers get exact positions in these games: the tests that use them are
     // about finding, seeker info and jamming, not about how exactly hiders show
     await ack(host.socket, 'update-settings', { settings: { hider_blur_m: 0 } });
@@ -508,7 +588,7 @@ test('a hider within the found range of a seeker can declare themselves found', 
     assert.deepEqual(lobby.game.found.map((f) => f.player_id), [near.data.player_id]);
 });
 
-test('the last hider found ends the game, and the lobby restores the starting roles', { skip }, async () => {
+test('the last hider found ends the game, and back in the lobby nobody is on a side', { skip }, async () => {
     const { lobbyId, host, near, far } = await foundGame();
     await ack(host.socket, 'start-game');
     await ack(near.socket, 'found', NEAR);
@@ -524,9 +604,7 @@ test('the last hider found ends the game, and the lobby restores the starting ro
     assert.equal(game.lobbies.get(lobbyId).phase, 'ended');
     assert.equal((await ack(host.socket, 'reset-game')).status, 'success');
     const players = game.lobbies.get(lobbyId).players;
-    assert.equal(players.get(near.data.player_token).is_seeker, false, 'back to hider');
-    assert.equal(players.get(far.data.player_token).is_seeker, false, 'back to hider');
-    assert.equal(players.get(host.data.player_token).is_seeker, true, 'the seeker stays one');
+    for (const one of [near, far, host]) assert.equal(players.get(one.data.player_token).is_seeker, false, 'no side until the next game picks');
 });
 
 test('finding waits out the head start and needs a recent seeker fix', { skip }, async () => {
@@ -655,14 +733,14 @@ test('jamming can be turned off, ends when a hider is found, and starts over for
 
 // ---- How exactly seekers see a hider ----
 
-const { distanceMeters } = require('../server/game.js');
+const { distanceMeters, seesChatMessage } = require('../server/game.js');
 
 test('a still hider is shown as an area, a moving one exactly, and a stopped one as an area again', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
     const hider = await join({ lobby_id: lobbyId });
     const lobby = game.lobbies.get(lobbyId);
     const maya = lobby.players.get(hider.data.player_token);
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     await ack(host.socket, 'update-location', SEEKER);
     await ack(hider.socket, 'update-location', NEAR);
     const first = nextState(host.socket, (s) => s.phase === 'playing' && entry(s, hider).latitude !== null);
@@ -717,7 +795,7 @@ test('a jam hides even the vague position, and exact mode is still exact', { ski
     const hider = await join({ lobby_id: lobbyId });
     const lobby = game.lobbies.get(lobbyId);
     const maya = lobby.players.get(hider.data.player_token);
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     await ack(host.socket, 'update-location', SEEKER);
     await ack(hider.socket, 'update-location', NEAR);
     const first = nextState(host.socket, (s) => s.phase === 'playing' && entry(s, hider).latitude !== null);
@@ -746,7 +824,7 @@ test('hiders see each other as the seekers see them, and no better', { skip }, a
     const maya = await join({ lobby_id: lobbyId });
     const priya = await join({ lobby_id: lobbyId });
     const lobby = game.lobbies.get(lobbyId);
-    await ack(host.socket, 'update-player', { is_seeker: true });
+    seek(host);
     await ack(host.socket, 'update-settings', { settings: { head_start_s: 1 } });
     await ack(host.socket, 'update-location', SEEKER);
     await ack(maya.socket, 'update-location', NEAR);
@@ -790,7 +868,7 @@ test('hiders see each other as the seekers see them, and no better', { skip }, a
 test('everyone in the lobby shares one chat, and a newcomer gets what was said', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
     const maya = await join({ lobby_id: lobbyId });
-    await ack(host.socket, 'update-player', { name: 'Hank', is_seeker: true });
+    await ack(host.socket, 'update-player', { name: 'Hank' });
     await ack(maya.socket, 'update-player', { name: 'Maya' });
     const heard = (socket) => new Promise((resolve) => socket.once('chat-message', resolve));
 
@@ -856,6 +934,13 @@ test('each side has a chat of its own, which the other side is never sent', { sk
     const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
     const history = (socket) => new Promise((resolve) => socket.once('chat-history', (h) => resolve(h.messages.map((m) => m.text))));
 
+    // Before the game nobody is on a side, so there are no side chats to write to
+    for (const channel of ['hiders', 'seekers']) {
+        assert.equal((await ack(maya.socket, 'chat-send', { text: 'anyone?', channel })).status, 'wrong_side', channel);
+    }
+    assert.equal(lobby.chat.length, 0);
+    await ack(host.socket, 'start-game');
+
     // A hider to the hiders: both hiders, not the seeker
     const sent = await ack(maya.socket, 'chat-send', { text: 'by the bins', channel: 'hiders' });
     assert.deepEqual([sent.status, sent.message.channel], ['success', 'hiders']);
@@ -881,26 +966,12 @@ test('each side has a chat of its own, which the other side is never sent', { sk
     assert.deepEqual(await history(again), ['by the bins', 'hello all']);
     again.on('chat-message', (m) => got.get(priya).push(m.text));
 
-    // Turning hider for a look, before the game: the seeker is sent the chat
-    // afresh, with nothing the hiders said before, and what they'd said to
-    // the seekers is gone too when they turn back
-    let fresh = history(host.socket);
-    await ack(host.socket, 'update-player', { is_seeker: false });
-    assert.deepEqual(await fresh, ['hello all']);
-    await ack(maya.socket, 'chat-send', { text: 'who is this?', channel: 'hiders' });
-    await settle();
-    assert.equal(got.get(host).at(-1), 'who is this?', 'while on the side, they are sent what is said on it');
-    fresh = history(host.socket);
-    await ack(host.socket, 'update-player', { is_seeker: true });
-    assert.deepEqual(await fresh, ['hello all']);
-
-    // In a game, a hider who is caught: the hiders' chat goes from their
-    // phone, and the seekers' starts from now
+    // A hider who is caught: the hiders' chat goes from their phone, and the
+    // seekers' starts from now
     lobby.players.get(host.data.player_token).chat_times = [];
     lobby.players.get(maya.data.player_token).chat_times = [];
-    await ack(host.socket, 'start-game');
     await ack(host.socket, 'chat-send', { text: 'she is near the library', channel: 'seekers' });
-    fresh = history(maya.socket);
+    let fresh = history(maya.socket);
     assert.equal((await ack(maya.socket, 'found', NEAR)).status, 'success');
     assert.deepEqual(await fresh, ['hello all']);
     got.get(maya).length = 0;
@@ -911,17 +982,26 @@ test('each side has a chat of its own, which the other side is never sent', { sk
     assert.equal((await ack(maya.socket, 'chat-send', { text: 'run!', channel: 'hiders' })).status, 'wrong_side', 'and they can\'t write to the hiders any more');
     assert.equal((await ack(maya.socket, 'chat-send', { text: 'where next?', channel: 'seekers' })).status, 'success');
 
-    // Back to the lobby: she is a hider again, and the hiders' chat starts over for her
-    fresh = history(maya.socket);
+    // Back to the lobby: nobody is on a side, and what either side said
+    // stays with that game, for those who were never caught as well
+    const afterwards = [history(maya.socket), history(again), history(host.socket)];
     await ack(host.socket, 'reset-game');
-    assert.deepEqual(await fresh, ['hello all']);
+    for (const one of afterwards) assert.deepEqual(await one, ['hello all']);
+    // The next game's sides start with nothing from the last
+    lobby.players.get(priya.data.player_token).chat_times = [];
+    await ack(host.socket, 'start-game');
+    await ack(priya.socket, 'chat-send', { text: 'round two', channel: 'hiders' });
+    assert.deepEqual(lobby.chat.filter((m) => seesChatMessage(m, lobby.players.get(priya.data.player_token))).map((m) => m.text), ['hello all', 'round two']);
 });
 
 test('someone who joins late is given everyone\'s chat, not what a side said before they came', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
+    const seeker = await join({ lobby_id: lobbyId });
+    seek(seeker);
+    await ack(host.socket, 'start-game');
     await ack(host.socket, 'chat-send', { text: 'welcome' });
     await ack(host.socket, 'chat-send', { text: 'just us hiders', channel: 'hiders' });
-    // (the host is a hider too until they choose otherwise, like everyone who joins)
+    // (someone who joins a game that is running hides, like the host here)
     const late = connect(base, { path: SOCKET_PATH, auth: { lobby_id: lobbyId }, reconnection: false, transports: ['websocket'] });
     sockets.push(late);
     const history = await new Promise((resolve) => late.once('chat-history', resolve));

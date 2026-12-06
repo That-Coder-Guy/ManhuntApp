@@ -43,7 +43,12 @@ if (!process.argv.includes('--no-build'))
     if (build.status !== 0) process.exit(build.status ?? 1);
 }
 
-const game = createGameServer({ distDir: path.join(ROOT, 'dist') });
+// A game picks its seekers at random; the walkthrough's story needs these two
+const SEEKERS = ['Theo', 'Jordan'];
+const game = createGameServer({
+    distDir: path.join(ROOT, 'dist'),
+    pickSeekers: (players) => players.filter((player) => SEEKERS.includes(player.name))
+});
 await new Promise((resolve) => game.server.listen(0, '127.0.0.1', resolve));
 const BASE = `http://127.0.0.1:${game.server.address().port}`;
 console.log(`▸ App running at ${BASE}`);
@@ -244,13 +249,12 @@ async function passGate(page)
     await pause(300);
 }
 
-async function setUp(page, { name, seeker = false, photo = null })
+async function setUp(page, { name, photo = null })
 {
     await page.locator('[data-testid="name-input"] input').fill(name);
     await page.locator('[data-testid="name-save"]').click();
     await page.waitForSelector('[data-testid="name-save"]', { state: 'detached' });
     if (photo) await page.locator('[data-testid="avatar-input"]').setInputFiles(photo);
-    if (seeker) await page.locator('[data-testid="role-seeker"]').click();
     await pause(200);
 }
 
@@ -296,10 +300,10 @@ try {
     // 3. Friends join from the invite
     const theo = await phone(at(0.0005, 0.0002), { lobbyId });
     await enterLobby(theo.page, lobbyId);
-    await setUp(theo.page, { name: 'Theo', seeker: true, photo: await portrait({ bg: ['#9fb38a', '#3e5232'], skin: '#8d5a3c', hair: '#151515', shirt: '#3c6e8f' }) });
+    await setUp(theo.page, { name: 'Theo', photo: await portrait({ bg: ['#9fb38a', '#3e5232'], skin: '#8d5a3c', hair: '#151515', shirt: '#3c6e8f' }) });
     const jordan = await phone(at(-0.0008, 0.0011), { lobbyId });
     await enterLobby(jordan.page, lobbyId);
-    await setUp(jordan.page, { name: 'Jordan', seeker: true });
+    await setUp(jordan.page, { name: 'Jordan' });
     const priya = await phone(at(0.0011, -0.0014), { lobbyId });
     await enterLobby(priya.page, lobbyId);
     await setUp(priya.page, { name: 'Priya', photo: await portrait({ bg: ['#b39a8a', '#523c32'], skin: '#b07a55', hair: '#20120c', shirt: '#6b8f4e' }) });
@@ -323,6 +327,7 @@ try {
         await maya.page.mouse.click(cx + dx, cy + dy);
         await pause(180);
     }
+    await setSelect(maya.page, 'seeker-count', SEEKERS.length);
     await setSelect(maya.page, 'time-limit', 30);
     await setSelect(maya.page, 'head-start', 30);
     await maya.page.locator('ion-content.settings-content').evaluate((el) => el.scrollToTop?.());

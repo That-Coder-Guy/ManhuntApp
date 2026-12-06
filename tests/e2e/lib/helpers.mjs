@@ -85,7 +85,17 @@ export async function rename(page, name) {
   await page.waitForSelector('[data-testid="name-save"]', { state: 'detached', timeout: 5000 }).catch(() => {});
 }
 
-// Join a player into a lobby, optionally rename and set role
+// Say whether this page's player should seek in their lobby's next game. A
+// game picks its seekers at random; the test server (run.mjs) picks the
+// players named this way instead, when a lobby has any
+export async function wantSeeker(page, lobbyId, seeker = true) {
+  await page.waitForFunction(() => window.__manhuntSocket?.connected, null, { timeout: 8000 });
+  const socketId = await page.evaluate(() => window.__manhuntSocket.id);
+  const res = await fetch(process.env.E2E_CONTROL, { method: 'POST', body: JSON.stringify({ lobby_id: lobbyId, socket_id: socketId, seeker }) });
+  if (!res.ok) throw new Error(`Couldn't name a seeker: ${res.status} ${await res.text()}`);
+}
+
+// Join a player into a lobby, optionally rename and name them as one to seek
 export async function join(browser, id, coords, { name, seeker = false, viewport, host = false, extra = {} } = {}) {
   const ctx = await makePlayer(browser, coords, { ...(viewport ? { viewport } : {}), ...extra });
   const page = await ctx.newPage();
@@ -98,7 +108,7 @@ export async function join(browser, id, coords, { name, seeker = false, viewport
   await page.goto(`${BASE}/lobby/${id}`);
   await passGate(page);
   if (name) await rename(page, name);
-  if (seeker) await page.locator('[data-testid="role-seeker"]').click();
+  if (seeker) await wantSeeker(page, id);
   return { ctx, page };
 }
 

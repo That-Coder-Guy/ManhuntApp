@@ -1,5 +1,5 @@
 // The seeker's map: north up, until the align button turns it with the phone like the compass dial
-import { BASE, SHOT, createLobby, join, startGame, exactPositions, makePlayer, passGate, hostKeyFor } from '../lib/helpers.mjs';
+import { BASE, SHOT, createLobby, join, startGame, exactPositions, makePlayer, passGate, hostKeyFor, wantSeeker } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 const browser = await chromium.launch();
 let failures = 0;
@@ -25,7 +25,7 @@ await page.goto(BASE);
 await page.evaluate(([lobby, key]) => localStorage.setItem(`manhunt_lobby_${lobby}`, JSON.stringify({ hostKey: key, timestamp: Date.now() })), [id, hostKeyFor(id)]);
 await page.goto(`${BASE}/lobby/${id}`);
 await passGate(page);
-await page.locator('[data-testid="role-seeker"]').click();
+await wantSeeker(page, id);
 const hider = await join(browser, id, EAST, { name: 'Eastwood' });
 await exactPositions(page); // where the pin sits is what this checks
 await startGame(page, hider.page);

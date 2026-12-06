@@ -93,7 +93,7 @@ const square = [
 
 test('settings summary', () => {
     assert.deepEqual(describeSettings({ geofence: null, time_limit_s: 0, head_start_s: 60 }),
-        { playArea: 'Anywhere', timeLimit: 'No limit', headStart: '1 min', foundRange: '50\u202Fm', seekerInfo: 'Distance to nearest seeker', jamming: '1 min jam, 15 min charge', hiderBlur: 'Still hiders ±25\u202Fm' });
+        { seekers: '1 seeker', playArea: 'Anywhere', timeLimit: 'No limit', headStart: '1 min', foundRange: '50\u202Fm', seekerInfo: 'Distance to nearest seeker', jamming: '1 min jam, 15 min charge', hiderBlur: 'Still hiders ±25\u202Fm' });
     assert.equal(describeSettings({ found_range_m: 100 }).foundRange, '100\u202Fm');
     assert.equal(describeSettings({ geofence: { points: square } }).playArea, '38,300\u202Fm²');
     assert.equal(formatArea(1_234_567), '1.2\u202Fkm²');

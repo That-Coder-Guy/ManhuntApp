@@ -5,7 +5,7 @@
 //  - no two texts may overlap
 //  - text inside a card or row needs ≥ 8px from that card's edge
 //  - a row's parts (label block, distance, menu, chevron) share a centre line
-import { BASE, makePlayer, createLobby, join, startGame } from '../lib/helpers.mjs';
+import { BASE, makePlayer, createLobby, join, startGame, wantSeeker } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -129,7 +129,7 @@ await audit(home, 'home');
 const id = await createLobby('Saturday park game');
 const host = await join(browser, id, { latitude: 39.19, longitude: -96.58 }, { name: 'Hank', host: true });
 const guest = await join(browser, id, { latitude: 39.1915, longitude: -96.5795 }, { name: 'Maya' });
-await host.page.locator('[data-testid="role-seeker"]').click();
+await wantSeeker(host.page, id);
 await host.page.waitForTimeout(1200);
 await audit(host.page, 'lobby');
 

@@ -111,17 +111,16 @@ function send(phone)
 
 function makePhone(index, lobby)
 {
-    const seeker = index < seekers;
-    // Seekers start together in the middle; hiders spread out around them,
-    // further off than the range a hider can be found at
-    const hiderNumber = index - seekers;
-    const bearing = seeker ? random(0, 360) : (hiderNumber * 360 / Math.max(1, count - seekers)) + random(-25, 25);
-    const distance = seeker ? random(0, 25) : random(130, 260);
+    // Nobody knows who will seek until the game picks: everyone starts
+    // spread round a ring, further apart than the range a hider can be found at
+    const bearing = (index * 360 / Math.max(1, count)) + random(-25, 25);
+    const distance = random(110, 220);
     const radians = bearing * Math.PI / 180;
     const phone = {
         number: index + 1,
         name: NAMES[index],
-        seeker,
+        // Which side, once the game has picked (from the phone's own report)
+        seeker: null,
         host: index === 0,
         status: null,
         east: Math.sin(radians) * distance,
@@ -137,7 +136,6 @@ function makePhone(index, lobby)
         lobby: lobby.lobby_id,
         hostKey: phone.host ? lobby.host_key : null,
         name: phone.name,
-        seeker,
         // The host's phone starts the game; one phone alone can't play
         start: phone.host && count > 1,
         names: NAMES.slice(0, count),
@@ -181,7 +179,8 @@ function describe(phone)
 {
     const status = phone.status;
     if (!status?.joined) return 'joining…';
-    const side = status.seeker ? 'Seeker' : 'Hider';
+    // Nobody has a side until the game picks its seekers
+    const side = status.phase === 'lobby' ? 'In the lobby' : status.seeker ? 'Seeker' : 'Hider';
     return status.host ? `${side} · host` : side;
 }
 

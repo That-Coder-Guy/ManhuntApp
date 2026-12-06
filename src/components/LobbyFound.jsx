@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     IonPage, IonHeader, IonToolbar, IonTitle, IonContent, IonFooter,
@@ -6,7 +6,6 @@ import {
 } from '@ionic/react';
 import { qrCodeOutline, peopleOutline, exitOutline, stopCircleOutline, chatbubbleOutline, ellipsisHorizontal } from 'ionicons/icons';
 import ProfileCard from './ProfileCard';
-import RoleSwitcher from './RoleSwitcher';
 import LobbyPlayers from './LobbyPlayers';
 import SettingsSheet from './SettingsSheet';
 import SeekerView from './SeekerView';
@@ -23,6 +22,7 @@ import useWakeLock from '../hooks/useWakeLock';
 import { useLocationPermission, useKeepScreenOn } from '../hooks/usePermissions';
 import { withDummyPlayers } from '../utils/dummyPlayers';
 import { playerName } from '../utils/players';
+import { playersNeeded, seekerCount } from '../utils/game';
 import { useUpdateReady, applyAppUpdate } from '../utils/appUpdate';
 import { unreadCount, loadLastRead, saveLastRead, inChannel, sideChannel, EVERYONE } from '../utils/chat';
 
@@ -66,8 +66,9 @@ function LobbyFound({ lobbyId, lobby, onLeft })
     // is showing ('all' or 'side'), and the last message seen in each: the
     // button counts what came after, in both
     const [chatTab, setChatTab] = useState('all');
-    const side = sideChannel(!!selfPlayer?.is_seeker);
-    const chats = { all: inChannel(chat, EVERYONE), side: inChannel(chat, side) };
+    // (no sides before a game: the seekers are picked when it starts)
+    const side = phase === PHASE.LOBBY ? null : sideChannel(!!selfPlayer?.is_seeker);
+    const chats = { all: inChannel(chat, EVERYONE), side: side ? inChannel(chat, side) : [] };
     // On changing sides (caught, or moved by the host) the sheet goes back to
     // everyone's chat: nobody finds themselves writing to a side they
     // didn't choose to write to
@@ -96,7 +97,8 @@ function LobbyFound({ lobbyId, lobby, onLeft })
     const isSeeker = !!selfPlayer?.is_seeker;
     const everyone = selfPlayer ? [selfPlayer, ...players] : players;
     const host = everyone.find((p) => p.player_id === hostId);
-    const canStart = everyone.some((p) => p.is_seeker) && everyone.some((p) => !p.is_seeker);
+    // Enough players for the seekers the host asked for, and someone for them to find
+    const canStart = everyone.length >= playersNeeded(settings);
     const showEnd = isHost && phase === PHASE.PLAYING;
     // What this player's side can do in a game, kept in the Abilities menu
     // (a button under the clock): for now, a hider's jammer where the host allows it
@@ -108,8 +110,24 @@ function LobbyFound({ lobbyId, lobby, onLeft })
         hostId,
         isHost,
         avatars,
-        hostActions
+        hostActions,
+        // Before a game nobody has a side yet; during one the host can move a player across
+        showRoles: phase !== PHASE.LOBBY,
+        canMove: phase === PHASE.PLAYING
     };
+
+    // Tell each player which side they were picked for, as the game starts
+    // (not on coming back to a game already running)
+    const lastPhase = useRef(phase);
+    useEffect(() =>
+    {
+        const from = lastPhase.current;
+        lastPhase.current = phase;
+        if (from !== PHASE.LOBBY || phase !== PHASE.PLAYING) return;
+        setNotice(isSeeker ? 'You were picked to seek. Find the hiders.' : 'You’re hiding. Don’t get found.');
+        // Only the start of a game should trigger this
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [phase]);
 
     // Tell everyone when a hider is found
     useEffect(() =>
@@ -202,7 +220,6 @@ function LobbyFound({ lobbyId, lobby, onLeft })
                                     updatePlayer={updatePlayer}
                                     setAvatar={setAvatar}
                                 />
-                                <RoleSwitcher isSeeker={isSeeker} updatePlayer={updatePlayer} />
                                 <SettingsRow settings={settings} isHost={isHost} onOpen={() => setIsSettingsOpen(true)} />
                             </div>
                             <div className="lobby-body-main">
@@ -281,6 +298,8 @@ function LobbyFound({ lobbyId, lobby, onLeft })
                         isHost={isHost}
                         hostName={host ? playerName(host) : null}
                         canStart={canStart}
+                        seekerCount={seekerCount(settings)}
+                        playersNeeded={playersNeeded(settings)}
                         hostActions={hostActions}
                     />
                 </IonFooter>

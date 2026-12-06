@@ -40,6 +40,16 @@ See [[Permissions]].
 ## Shake to undo: an iframe, not a value reset
 In WebKit, setting a field's value does **not** clear the undo history; closing a frame does. See [[Shake to undo fix]].
 
+## Seekers are picked at random, not chosen (2026-12-05)
+The owner asked to "remove role picking and add random seeker selection based on the number of desired seekers set by the host". See [[Random seekers]] for the rules. The choices that weren't spelled out:
+- **Too few players refuses the start**; it doesn't play with fewer seekers than the host set. The button says how many players are needed.
+- **A fresh draw every game.** No taking turns, no "not the same seeker twice": asked for as random, and a draw that remembers isn't one.
+- **The host can still move a player during a game**, not before it. In the lobby it would be role picking by another name; in a game it puts a mistake right.
+- **A player away from the app isn't picked** while there are enough who are here.
+- **Each side's chat starts with the game** and is cut off when the lobby is gone back to, since there are no sides between games.
+- **Tests name their seekers** through a `pickSeekers` option on the server that nothing else sets, rather than a hidden way for a phone to ask for a side.
+- The README's walkthrough screenshots still show the role switch until `npm run screenshots` is run.
+
 ## The lobby's toolbar: chat, players, and a menu (2026-11-22)
 The toolbar had grown to five buttons for a host in a game: chat, invite, players, end game, leave. The owner asked for "the exit and invite code menu bar items" to move "into a unified menu button" that opens "a popup menu", and then for "the host's stop game option" to go into it too.
 - The toolbar is now always **chat, players, ···**. (A hider's Abilities button was tried there and moved to the game screen at the owner's word: [[Jamming]].) The **···** button opens a popover under itself: **Invite players**, **End game** (the host, during a game, only), **Leave lobby** (in red, last).

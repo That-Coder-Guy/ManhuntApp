@@ -24,14 +24,15 @@ The owner asked for "a seekers only and hiders only chat".
 - **The sheet has a switch**: **Everyone**, and **Seekers** or **Hiders**, whichever the player is. It opens on Everyone. The box says who it writes to ("Message the hiders"), an empty side chat says who sees it, and the tab not showing carries a count of what's new in it. The toolbar's count is both together. Each chat is read separately (`manhunt.chatRead.<lobby>` and `manhunt.chatRead.<lobby>.side`).
 - **The other side is never sent it.** A message has a `channel`: `all`, `seekers` or `hiders`. One for a side is emitted only to the sockets of players on that side, never to the lobby's room, and the history a phone is given leaves the other side's out (`seesChatMessage` in `server/game.js`, `chatFor` in `server.js`). The browser suite listens on each phone's socket and checks nothing of the other side's ever arrives.
 - **A side's chat is yours only from when you came onto it.** Each player has `side_from`: the number the next message had when they joined that side. They're given their side's messages from that number on. So:
-  - a seeker can't turn hider in the lobby, read the hiders' plans and turn back: they'd see only what was said while they were visibly a hider;
+  - (when players still chose their own side in the lobby, a seeker couldn't turn hider, read the hiders' plans and turn back: they'd have seen only what was said while they were visibly a hider;)
   - a hider who is caught gets none of the seekers' earlier talk, and the hiders' chat goes from their phone (the same reasoning as the [[Hider map]]: nobody crosses over knowing more than they did);
   - someone who joins late gets everyone's chat, and their side's from then on;
-  - going back to the lobby after a game puts found hiders back among the hiders, starting again.
+  - going back to the lobby after a game takes everyone off their side, and cuts every player's side chat off there, those never caught included: one game's talk doesn't reach the next game's other side.
   A message *number*, not a time: the first version compared times, and a message sent in the same millisecond as a hider being caught reached them. The server test caught it.
 - **On changing sides the server sends that phone `chat-history` again**, which replaces its list. The sheet goes back to Everyone, and anything half-written is dropped: words meant for the hiders must not be one tap from the seekers' chat.
 - **The channel is named by the sender, never worked out from their side.** `chat-send` with `channel: 'hiders'` from someone who has just become a seeker is refused (`wrong_side`), not delivered to the seekers.
 - All three chats share the lobby's 200 messages and 40 pictures. A picture sent to one side is fetched by its random ID like any other; the other side is never told the ID.
+- **Side chats open with the game (2026-12-05).** Nobody has a side in the lobby any more ([[Random seekers]]), so before a game the sheet has no switch, only everyone's chat, and the server refuses a message to a side (`wrong_side`).
 - Not done: no way to message one player; the host sees only their own side's chat, like anyone.
 
 ## Pictures (2026-11-22)

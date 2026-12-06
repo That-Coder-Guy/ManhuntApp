@@ -15,12 +15,18 @@
  * tests/e2e/output/pushes.jsonl instead of sending it. Map tiles are stubbed,
  * so nothing here needs the internet. Screenshots land in tests/e2e/output/.
  *
+ * A game picks its seekers at random, but a suite has to know who seeks. So
+ * the server is given a picker that chooses the players a suite has named
+ * (helpers.mjs `join(..., { seeker: true })`, through the small control
+ * server below), and leaves it to chance when a lobby has none named.
+ *
  * Needs Playwright with Chromium (npm i -D playwright && npx playwright
  * install chromium). The notifications suite also needs the full Chromium
  * build (installed by that same command), as headless shell can't show
  * notifications.
  */
 
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -70,10 +76,38 @@ const push = {
         return { ok: true };
     }
 };
-const game = createGameServer({ distDir: path.join(ROOT, 'dist'), push });
+// Who the suites want to seek, by player token
+const wantedSeekers = new Set();
+const pickSeekers = (players) =>
+{
+    const named = players.filter((p) => wantedSeekers.has(p.token));
+    return named.length ? named : null;
+};
+const game = createGameServer({ distDir: path.join(ROOT, 'dist'), push, pickSeekers });
 await new Promise((resolve) => game.server.listen(0, '127.0.0.1', resolve));
 const base = `http://localhost:${game.server.address().port}`;
 console.log(`▸ Game server on ${base}\n`);
+
+// The suites' line to this process: POST { lobby_id, socket_id, seeker } names
+// (or un-names) the player on that connection as one to seek
+const control = http.createServer((req, res) =>
+{
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () =>
+    {
+        let asked = null;
+        try { asked = JSON.parse(body); } catch { /* answered below */ }
+        const lobby = asked && game.lobbies.get(asked.lobby_id);
+        const found = lobby && [...lobby.players].find(([, player]) => player.socket_id === asked.socket_id);
+        if (!found) return res.writeHead(404).end('No such player');
+        if (asked.seeker === false) wantedSeekers.delete(found[0]);
+        else wantedSeekers.add(found[0]);
+        res.writeHead(200).end('ok');
+    });
+});
+await new Promise((resolve) => control.listen(0, '127.0.0.1', resolve));
+const controlBase = `http://127.0.0.1:${control.address().port}`;
 
 // Each suite in its own process (spawned, not spawnSync: the server runs here)
 function runOne(name)
@@ -83,7 +117,7 @@ function runOne(name)
         const child = spawn(process.execPath, [path.join(folder, `${name}.mjs`)], {
             cwd: HERE,
             stdio: 'inherit',
-            env: { ...process.env, E2E_BASE: base, E2E_OUT: OUT, E2E_PUSH_LOG: PUSH_LOG }
+            env: { ...process.env, E2E_BASE: base, E2E_OUT: OUT, E2E_PUSH_LOG: PUSH_LOG, E2E_CONTROL: controlBase }
         });
         const timer = setTimeout(() => { console.error(`✗ ${name} timed out`); child.kill('SIGKILL'); }, SUITE_TIMEOUT_MS);
         child.on('exit', (code) =>
@@ -106,6 +140,7 @@ for (const name of toRun)
 
 await game.close();
 game.server.close();
+control.close();
 
 if (audits)
 {
