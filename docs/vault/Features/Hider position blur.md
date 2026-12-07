@@ -21,7 +21,7 @@ How exactly seekers see a hider depends on how fast the hider is moving. Standin
 - The speed is worked out when the lobby state goes out, which is when something happens. So that a hider who stops, with a phone that then sends nothing, doesn't stay shown exactly, the server looks again every 5 s while any hider is being shown more exactly than a still one (`recheckMovingHiders`, `blurRecheckMs`). The first browser test caught this.
 
 ## The host's setting
-**Seekers see → A still hider**: *Exactly*, or *Within* 25 (default), 50, 100, 150, 200 or 300 m. One row and one line of explanation. The server takes 0 or 20 to 500 (`hider_blur_m`). The lobby's summary row mentions it only when it isn't the default.
+**Seekers → See a still hider** (until 2026-12-06 *Seekers see → A still hider*; see [[Game settings]]): *Exactly*, or *Within* 25 (default), 50, 100, 150, 200 or 300 m. One row and one line of explanation. The server takes 0 or 20 to 500 (`hider_blur_m`). The lobby's summary row mentions it only when it isn't the default.
 
 ## What each side sees
 - **Seekers:** the row reads `≈ 120 m` and `±25 m · 5s ago`; the compass readout the same; the map draws the area as a circle round the pin. The arrow, the distance and the dashed line go to the middle of the area. The figure is rounded up (a quarter of 25 m shows as ±7 m), so "within" is always true.
@@ -58,4 +58,4 @@ The owner, watching the [[Simulator]]: hiders "move pretty fast but the ambiguit
 - Untested on real phones. The exact pace is the owner's; the two steps under it and the look-backs (15 s, 5 s, 6 s) are guesses that real GPS may want tuned. They are in `BLUR` in `server/game.js`.
 - Checked by `tests/blur.test.js`, two tests in `tests/server.test.js` and `tests/e2e/suites/hider-blur.mjs`. The older suites that are about something else set the lobby to *Exactly*.
 
-Code: `server/game.js` (`BLUR`, `hiderSpeed`, `nextBlurShare`, `blurredPosition`), `server/server.js` (`seenPosition`, `recordFix`), `PlayerRow`, `TargetReadout`, `TrackMap`, `HiderView`, the *Seekers see* section of `SettingsSheet.jsx`.
+Code: `server/game.js` (`BLUR`, `hiderSpeed`, `nextBlurShare`, `blurredPosition`), `server/server.js` (`seenPosition`, `recordFix`), `PlayerRow`, `TargetReadout`, `TrackMap`, `HiderView`, the *See a still hider* setting, under Seekers, of `SettingsSheet.jsx`.

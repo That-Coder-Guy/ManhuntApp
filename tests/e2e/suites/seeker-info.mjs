@@ -98,7 +98,7 @@ async function game(name, mode, alert) {
   check(await chosen('found-range') === 50 && await chosen('seeker-alert') === 50, 'with the found range at 50 m, the alert distance opens at 50 m, not its old 100', `${await chosen('seeker-alert')}`);
   const atFifty = await offered('seeker-alert');
   check(JSON.stringify(atFifty) === JSON.stringify(['10 m', '25 m', '50 m']), 'and nothing further than 50 m is offered', JSON.stringify(atFifty));
-  check(/never more than the found range/.test(await text(host.page, sheet('seeker-info-note'))), 'the note says why', await text(host.page, sheet('seeker-info-note')));
+  check(/never more than the found range/.test(await text(host.page, sheet('seeker-alert-note'))), 'the line under it says why', await text(host.page, sheet('seeker-alert-note')));
   await pick('found-range', '25 m');
   check(await chosen('seeker-alert') === 25, 'bringing the found range down to 25 m brings the alert down with it', `${await chosen('seeker-alert')}`);
   await pick('found-range', '150 m');
@@ -108,7 +108,7 @@ async function game(name, mode, alert) {
   await pick('seeker-alert', '150 m');
   await pick('found-range', '75 m');
   check(await chosen('seeker-alert') === 75, 'an alert of 150 m with the range then set to 75 m shows as 75 m', `${await chosen('seeker-alert')}`);
-  await host.page.locator(sheet('seeker-info-note')).scrollIntoViewIfNeeded();
+  await host.page.locator(sheet('seeker-alert-note')).scrollIntoViewIfNeeded();
   await host.page.screenshot({ path: `${SHOT}/info-settings-alert-range.png` });
   await host.page.locator('[data-testid="settings-save"]').click();
   await host.page.waitForTimeout(600);

@@ -6,7 +6,7 @@ tags: [manhunt, feature]
 A hider can **jam** the seekers' tracking of them. For the length of the jam that hider **vanishes** for the seekers: off their list, their compass and their map, with no position sent at all. When it ends they are back. (Until 2026-11-22 a jam *froze* what the seekers saw: they kept the position from when it started, marked "Jammed · last seen 17s ago". The owner: "jamming seekers as a hider should make you completely disappear from the perspective of the seekers".) Added 2026-11-21 at the owner's request.
 
 ## The host's settings
-One **Jamming** section at the foot of the game settings sheet:
+Under **Hiders** in the game settings sheet ([[Game settings]]; until 2026-12-06 a **Jamming** section of its own at the foot of it):
 
 | Setting | Default | In the menu | Server accepts |
 |---|---|---|---|

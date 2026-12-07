@@ -3,7 +3,7 @@ tags: [manhunt, feature]
 ---
 # Hider seeker info
 
-The host's **Hiders see** setting decides what hiders learn about the seekers during a game:
+The host's **Know about seekers** setting, under Hiders ([[Game settings]]; until 2026-12-06 *Hiders see → Seeker info*), decides what hiders learn about the seekers during a game:
 
 | Mode | Hiders see |
 |---|---|
@@ -26,4 +26,4 @@ The host's **Hiders see** setting decides what hiders learn about the seekers du
 - In *nearby* and *nothing* modes the **Found** button is always tappable, and the server checks the range.
 - Known gap: tapping it repeatedly could be used to probe ([[Open questions]]). See [[Found mechanic]].
 
-Code: `src/components/HiderView.jsx`, the *Hiders see* section of `SettingsSheet.jsx`.
+Code: `src/components/HiderView.jsx`, the *Know about seekers* and *Alert within* settings, under Hiders, of `SettingsSheet.jsx`.

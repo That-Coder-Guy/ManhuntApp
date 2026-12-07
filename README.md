@@ -55,21 +55,29 @@ real app, captured at phone size (390 × 844) from a scripted game.
   <tr>
     <td width="33%" valign="top"><img src="docs/walkthrough/04-play-area.png" alt="Game settings sheet with a six-corner play area drawn on a map, a 30 minute time limit and a 30 second head start" width="100%"></td>
     <td valign="top">
-      <b>Draw the play area.</b> The host taps the map to place corners. Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners. The area updates live, and a shape whose edges cross can't be saved.
+      The sheet is in three parts, <b>Global</b>, <b>Seekers</b> and <b>Hiders</b>, with a bar under the title that goes to each. Every setting has a sentence under it saying what the choice in it means.
       <br><br>
-      <b>Seekers.</b> How many players seek: 1 by default, up to 10. They are picked at random when the game starts, and everyone else hides.
+      <b>Global: the rules everyone plays by.</b>
+      <br>
+      <i>Time limit and head start.</i> Seekers wait out the head start while hiders' positions stay hidden. The clock starts when seekers set off; the hiders win if it runs out.
+      <br>
+      <i>Found within.</i> How close a seeker must get before a hider can declare themselves found (50 m by default).
+      <br>
+      <i>Limit the play area.</i> The host taps the map to place corners. Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners. The area updates live, and a shape whose edges cross can't be saved.
       <br><br>
-      <b>Time limit and head start.</b> Seekers wait out the head start while hiders' positions stay hidden. The clock starts when seekers set off; the hiders win if it runs out.
+      <b>Seekers: who seeks, and how they see the hiders.</b>
+      <br>
+      <i>Number of seekers.</i> 1 by default, up to 10. They are picked at random when the game starts, and everyone else hides.
+      <br>
+      <i>See a still hider.</i> A hider who stands still is only shown as somewhere within 25 m (the host can change the distance, or choose <i>Exactly</i>). The faster a hider moves, the smaller that gets, and anyone going faster than an 11-minute mile is seen exactly.
       <br><br>
-      <b>Found range.</b> How close a seeker must get before a hider can declare themselves found (50 m by default).
+      <b>Hiders: what hiders know, and how they can vanish.</b>
+      <br>
+      <i>Know about seekers.</i> The distance to the nearest seeker (the default), only an alert when a seeker comes within a set distance, or nothing at all.
+      <br>
+      <i>Hiders can jam.</i> Each hider has a jammer that makes them vanish from the seekers for a while: off the seekers' list and map, with no position sent at all. By default a jam lasts 60 seconds and takes 15 minutes to charge, counted from when the seekers set off and again after each jam. The host can change both times, or turn jamming off.
       <br><br>
-      <b>What hiders see.</b> The distance to the nearest seeker (the default), only an alert when a seeker comes within a set distance, or nothing at all.
-      <br><br>
-      <b>What seekers see.</b> A hider who stands still is only shown as somewhere within 25 m (the host can change the distance, or choose <i>Exactly</i>). The faster a hider moves, the smaller that gets, and anyone going faster than an 11-minute mile is seen exactly.
-      <br><br>
-      <b>Jamming.</b> Each hider has a jammer that makes them vanish from the seekers for a while: off the seekers' list and map, with no position sent at all. By default a jam lasts 60 seconds and takes 15 minutes to charge, counted from when the seekers set off and again after each jam. The host can change both times, or turn jamming off.
-      <br><br>
-      Everyone else can open the same sheet to see the rules and the area, but can't change them.
+      Everyone else can open the same sheet to read the rules and see the area, but can't change them.
     </td>
   </tr>
 </table>

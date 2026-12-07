@@ -27,7 +27,7 @@ const HIDER = { latitude: 39.1909, longitude: -96.58 };      // ~100 m north
 const HIDER_MOVED = { latitude: 39.1945, longitude: -96.58 }; // ~500 m north
 const seekerDistance = (page) => text(page, '[data-testid="target-distance"]');
 
-// --- The settings sheet: one section, and only a switch while jamming is off ---
+// --- The settings sheet: under Hiders, and only a switch while jamming is off ---
 {
   const id = await createLobby('Jam settings');
   const host = await join(browser, id, SEEKER, { name: 'Hank', host: true, seeker: true });

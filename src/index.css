@@ -2888,8 +2888,140 @@ ion-modal.chat-viewer {
   color: var(--text-3);
 }
 
-.settings-content .settings-section:first-of-type {
-  margin-top: var(--space-2);
+/* ----- Game settings: three parts, Global, Seekers and Hiders ----- */
+/* Under the title and always in reach: the parts, and a tap to go to one */
+.settings-jump-bar {
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  background: var(--ion-toolbar-background, var(--ink-1));
+}
+
+ion-segment.settings-jump {
+  width: 100%;
+  height: 2.5rem;
+}
+
+/* Little padding of their own: three names have to fit a small phone's width */
+ion-segment.settings-jump ion-segment-button {
+  --padding-start: var(--space-1);
+  --padding-end: var(--space-1);
+  font-size: var(--fs-caption);
+}
+
+/* Three across, so the selection is a third of the track */
+ion-segment.settings-jump::before {
+  width: calc((100% - 2 * var(--space-1)) / 3);
+}
+
+ion-segment.settings-jump--seekers::before {
+  transform: translateX(100%);
+}
+
+ion-segment.settings-jump--hiders::before {
+  transform: translateX(200%);
+}
+
+/* Why nothing here can be changed, for everyone but the host */
+.settings-locked {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: var(--hairline);
+  border-radius: var(--radius-track);
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-2);
+}
+
+/* A part: its name large enough to find at a glance, who it is about, its card */
+.settings-group + .settings-group {
+  margin-top: var(--space-8);
+}
+
+.settings-group-title {
+  margin: 0;
+  font-size: var(--fs-heading);
+  line-height: 2rem;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.settings-group-about {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-2);
+}
+
+ion-modal ion-list.game-settings-list.list-inset.list-inset {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* A setting: the control's row, then a sentence on what the choice means */
+.setting + .setting {
+  border-top: var(--hairline);
+}
+
+ion-list.game-settings-list ion-select::part(label),
+ion-list.game-settings-list ion-toggle::part(label) {
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+/* A row too narrow for a name and its value (a small phone, large text)
+   wraps the name onto a second line. The value is never cut short: it is
+   the one thing in the row that changes. Ionic does it the other way round */
+ion-list.game-settings-list ion-select::part(label) {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+}
+
+ion-list.game-settings-list .setting-name {
+  padding: var(--space-2) 0;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.375rem;
+}
+
+ion-list.game-settings-list ion-select::part(inner),
+ion-list.game-settings-list ion-select::part(container),
+ion-list.game-settings-list ion-select::part(text) {
+  flex: 0 0 auto;
+  width: auto;
+  overflow: visible;
+}
+
+ion-list.game-settings-list ion-toggle::part(label) {
+  white-space: normal;
+}
+
+ion-list.game-settings-list ion-toggle {
+  width: 100%;
+  font-size: var(--fs-body);
+}
+
+/* Locked (everyone but the host, and the host once the game is on) is for
+   reading: every name and value at full strength, with nothing that looks
+   like it opens. Only the switch itself is dimmed, to say it won't move */
+ion-list.game-settings-list ion-select.select-disabled,
+ion-list.game-settings-list ion-toggle.toggle-disabled {
+  opacity: 1;
+}
+
+ion-list.game-settings-list ion-select.select-disabled::part(icon) {
+  display: none;
+}
+
+ion-list.game-settings-list ion-toggle.toggle-disabled::part(track) {
+  opacity: 0.5;
+}
+
+.setting-help {
+  margin: calc(-1 * var(--space-1)) 0 0;
+  padding: 0 var(--space-4) var(--space-3);
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-2);
 }
 
 /* The Settings page (from the home page) */

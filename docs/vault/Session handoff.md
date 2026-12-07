@@ -7,7 +7,7 @@ A long cloud session (Claude Code on the web) built most of the recent history i
 
 ## Where things stand
 - `main` is at **Version 83** (`8abb790`), everything committed and pushed. This vault was added after it.
-- All 135 unit tests and all 21 browser suites pass (2026-12-06), after the chat got emoji reactions and replies ([[Chat]]) and leavers kept their line on the results ([[Found mechanic]]); the day before, seekers became a random pick ([[Random seekers]]). Nothing since the simulator (2026-11-22) has been tried on real phones.
+- All 135 unit tests and all 22 browser suites pass (2026-12-06), after the game settings sheet was put into three parts, Global, Seekers and Hiders ([[Game settings]]); earlier that day the chat got emoji reactions and replies ([[Chat]]) and leavers kept their line on the results ([[Found mechanic]]); the day before, seekers became a random pick ([[Random seekers]]). Nothing since the simulator (2026-11-22) has been tried on real phones.
 - Nothing is half-done. The temporary test-notification button was added (Version 74) and removed again (Version 79).
 - The Pi needs updating to get the latest: see [[Deployment]].
 

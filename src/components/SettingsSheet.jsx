@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
     IonModal, IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonContent,
-    IonList, IonItem, IonLabel, IonToggle, IonSelect, IonSelectOption, IonToast
+    IonList, IonItem, IonLabel, IonToggle, IonSelect, IonSelectOption, IonToast, IonSegment, IonSegmentButton
 } from '@ionic/react';
 import PlayAreaMap from './PlayAreaMap';
 import {
     formatDuration, formatArea, jamSettings, alertDistance, seekerCount, FOUND_RANGE_DEFAULT_M, SEEKER_INFO_DEFAULT, HIDER_BLUR_DEFAULT_M
 } from '../utils/game';
 import { polygonArea, polygonProblem, POLYGON_LIMITS } from '../../shared/geofence.js';
+import { getReduceMotion } from '../utils/accessibility';
 
 // How many players seek; the rest hide
 const SEEKER_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -28,13 +29,67 @@ const SEEKER_INFO_OPTIONS = [
 ];
 const SEEKER_INFO_NOTES = {
     distance: 'Hiders see how far away the nearest seeker is, but not which way.',
-    nearby: 'Hiders are only told when a seeker is within the alert distance, not how close or which way. The alert distance is never more than the found range.',
+    nearby: 'Hiders are only told when a seeker is near, not how close or which way.',
     none: 'Hiders get no information about the seekers.',
 };
 
+// The sheet's three parts, in order: what goes for everyone, then each side's own
+const SECTIONS = [
+    { id: 'global', title: 'Global', about: 'The rules everyone plays by' },
+    { id: 'seekers', title: 'Seekers', about: 'Who seeks, and how they see the hiders' },
+    { id: 'hiders', title: 'Hiders', about: 'What hiders know, and how they can vanish' },
+];
+
+/** One part of the sheet: its name, who it is about, and its settings in one card */
+function Section({ section, onRef, children, after })
+{
+    return (
+        <section className="settings-group" data-testid={`settings-${section.id}`} ref={onRef} aria-labelledby={`settings-${section.id}-title`}>
+            <h3 className="settings-group-title" id={`settings-${section.id}-title`}>{section.title}</h3>
+            <p className="settings-group-about">{section.about}</p>
+            <IonList inset className="settings-list game-settings-list">{children}</IonList>
+            {after}
+        </section>
+    );
+}
+
 /**
- * Game settings. The host edits a draft and saves it; everyone else sees the
- * same sheet read-only. The server validates again regardless.
+ * A setting chosen from a list. Its name is given as the select's own label
+ * element, not its `label` text: that one is cut short when the row is narrow
+ * (a small phone, large text), and this one wraps onto a second line, leaving
+ * the value whole (index.css, .setting-name)
+ */
+function Choice({ label, children, ...props })
+{
+    return (
+        <IonSelect {...props}>
+            <span slot="label" className="setting-name">{label}</span>
+            {children}
+        </IonSelect>
+    );
+}
+
+/** One setting: its control in a row and, under it, what the choice means in a sentence */
+function Setting({ help, helpTestId, children })
+{
+    // A tap on the sentence works the control, as a tap on its row does
+    const tapHelp = (e) =>
+    {
+        const control = e.currentTarget.parentElement.querySelector('ion-select, ion-toggle');
+        if (control && !control.disabled) control.click();
+    };
+    return (
+        <div className="setting">
+            <IonItem lines="none">{children}</IonItem>
+            <p className="setting-help" data-testid={helpTestId} onClick={tapHelp}>{help}</p>
+        </div>
+    );
+}
+
+/**
+ * Game settings, in three parts: Global, Seekers and Hiders. The host edits a
+ * draft and saves it; everyone else sees the same sheet read-only. The server
+ * validates again regardless.
  */
 function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLocation, onRequestLocation, updateSettings })
 {
@@ -45,6 +100,15 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
     const mapRef = useRef(null);
     // Each corner change is kept, so Undo can step back through them
     const [history, setHistory] = useState([]);
+
+    // The bar under the title: which part is being read, and a tap to go to one
+    const contentRef = useRef(null);
+    const scrollerRef = useRef(null);
+    const sectionRefs = useRef({});
+    const [current, setCurrent] = useState(SECTIONS[0].id);
+    // A tap on the bar has chosen the part: the scroll that takes the sheet
+    // there doesn't choose again, until the player scrolls it themselves
+    const heldRef = useRef(false);
 
     const editable = isHost && canEdit;
     const fence = draft?.geofence ?? null;
@@ -80,12 +144,46 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
     const jam = jamSettings(draft);
     const hiderBlur = draft?.hider_blur_m ?? HIDER_BLUR_DEFAULT_M;
 
-    // Start each opening from what the lobby currently has
+    // Start each opening from what the lobby currently has, at the top
     const handleWillPresent = () =>
     {
         setDraft(settings);
         setHistory([]);
+        setCurrent(SECTIONS[0].id);
+        scrollerRef.current = null;
+        heldRef.current = false;
     };
+
+    // The element that scrolls is inside IonContent, and is asked for
+    const scroller = async () => (scrollerRef.current ??= await contentRef.current?.getScrollElement() ?? null);
+    // Where a part starts, down the whole scrolling page
+    const topOf = (id, el) => (sectionRefs.current[id]?.getBoundingClientRect().top ?? 0) - el.getBoundingClientRect().top + el.scrollTop;
+
+    // The part being read. The line it is read at goes from the top of the
+    // sheet to its bottom as the sheet is scrolled from one end to the other,
+    // so the first part is current at the top, the last at the bottom, and
+    // each one in between on the way: however short the page is
+    async function followScroll()
+    {
+        const el = await scroller();
+        if (!el || heldRef.current) return;
+        const room = el.scrollHeight - el.clientHeight;
+        const line = el.scrollTop + (room > 0 ? el.clientHeight * (el.scrollTop / room) : 0);
+        let reading = SECTIONS[0].id;
+        for (const { id } of SECTIONS) if (topOf(id, el) <= line + 1) reading = id;
+        setCurrent(reading);
+    }
+
+    async function goTo(id)
+    {
+        const el = await scroller();
+        if (!el) return;
+        heldRef.current = true;
+        setCurrent(id);
+        const gap = parseFloat(getComputedStyle(el).paddingTop) || 0;
+        contentRef.current?.scrollToPoint(0, Math.max(0, topOf(id, el) - gap), getReduceMotion() ? 0 : 300);
+    }
+    const letGo = () => { heldRef.current = false; };
 
     function setPoints(next)
     {
@@ -122,6 +220,16 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
         }
     }
 
+    const [global, seekerSection, hiderSection] = SECTIONS;
+    const sectionRef = (id) => (node) => { sectionRefs.current[id] = node; };
+    // Every choice opens the same way and is locked for everyone but the host
+    const select = { interface: 'action-sheet', disabled: !editable };
+    const metres = (m) => `${m}\u202Fm`;
+
+    const playAreaHelp = fenceOn
+        ? `Players outside the area are flagged.${editable ? ' Tap the map to place its corners.' : ''}`
+        : `Players can go anywhere.${editable ? ' Turn this on to draw an area on a map.' : ''}`;
+
     return (
         <IonModal isOpen={isOpen} onWillPresent={handleWillPresent} onDidDismiss={onClose} data-testid="settings-sheet">
             <IonHeader>
@@ -138,259 +246,263 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                         </IonButtons>
                     )}
                 </IonToolbar>
+                {/* Always in reach: the three parts, the one being read marked, a tap to go to one */}
+                <div className="settings-jump-bar">
+                    <IonSegment
+                        className={`role-segment settings-jump settings-jump--${current}`}
+                        value={current}
+                        swipeGesture={false}
+                        aria-label="Go to"
+                        data-testid="settings-jump"
+                        data-current={current}
+                    >
+                        {SECTIONS.map(({ id, title }) => (
+                            <IonSegmentButton key={id} value={id} data-testid={`settings-jump-${id}`} onClick={() => goTo(id)}>
+                                <IonLabel>{title}</IonLabel>
+                            </IonSegmentButton>
+                        ))}
+                    </IonSegment>
+                </div>
             </IonHeader>
 
-            <IonContent className="ion-padding settings-content">
+            <IonContent
+                ref={contentRef}
+                className="ion-padding settings-content"
+                scrollEvents
+                onIonScroll={followScroll}
+                onTouchStart={letGo}
+                onWheel={letGo}
+                onKeyDown={letGo}
+            >
                 {!editable && (
-                    <p className="settings-note">
+                    <p className="settings-locked" data-testid="settings-locked">
                         {isHost ? 'Settings are fixed once the game starts' : 'Only the host can change these'}
                     </p>
                 )}
 
-                <h3 className="settings-section">Seekers</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonSelect
-                            label="Seekers"
-                            data-testid="seeker-count"
-                            interface="action-sheet"
-                            value={seekers}
-                            disabled={!editable}
-                            onIonChange={(e) => setDraft((d) => ({ ...d, seeker_count: e.detail.value }))}
-                        >
-                            {SEEKER_COUNTS.map((n) => (
-                                <IonSelectOption key={n} value={n}>{String(n)}</IonSelectOption>
-                            ))}
-                        </IonSelect>
-                    </IonItem>
-                </IonList>
-                <p className="settings-note" data-testid="seeker-count-note">
-                    {seekers === 1 ? 'One player is' : `${seekers} players are`} picked at random to seek when the game
-                    starts, and everyone else hides. It takes at least {seekers + 1} players.
-                </p>
-
-                <h3 className="settings-section">Play area</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonLabel>
-                            <h2>Limit the play area</h2>
-                            <p>{editable ? 'Draw it on the map: tap to place corners' : 'Players outside it are flagged'}</p>
-                        </IonLabel>
-                        <IonToggle
-                            slot="end"
-                            aria-label="Limit the play area"
-                            data-testid="fence-toggle"
-                            checked={fenceOn}
-                            disabled={!editable}
-                            onIonChange={(e) => toggleFence(e.detail.checked)}
-                        />
-                    </IonItem>
-                </IonList>
-
-                {fenceOn && (
-                    <div className="play-area-editor" data-testid="play-area-editor">
-                        <PlayAreaMap
-                            ref={mapRef}
-                            points={points}
-                            onChange={setPoints}
-                            editable={editable}
-                            you={currentLocation}
-                            maxCorners={POLYGON_LIMITS.maxCorners}
-                        />
-                        <p className={`play-area-status${problem && points.length ? ' play-area-status--problem' : ''}`} data-testid="play-area-status">
-                            {problem
-                                ? (points.length ? problem : 'Tap the map to place the first corner')
-                                : `${points.length} corners · ${formatArea(polygonArea(points))}`}
-                        </p>
-                        <div className="play-area-tools">
+                <Section
+                    section={global}
+                    onRef={sectionRef(global.id)}
+                    after={fenceOn && (
+                        <div className="play-area-editor" data-testid="play-area-editor">
+                            <PlayAreaMap
+                                ref={mapRef}
+                                points={points}
+                                onChange={setPoints}
+                                editable={editable}
+                                you={currentLocation}
+                                maxCorners={POLYGON_LIMITS.maxCorners}
+                            />
+                            <p className={`play-area-status${problem && points.length ? ' play-area-status--problem' : ''}`} data-testid="play-area-status">
+                                {problem
+                                    ? (points.length ? problem : 'Tap the map to place the first corner')
+                                    : `${points.length} corners · ${formatArea(polygonArea(points))}`}
+                            </p>
+                            <div className="play-area-tools">
+                                {editable && (
+                                    <>
+                                        <IonButton size="small" className="button-secondary" data-testid="fence-undo" disabled={!history.length} onClick={undo}>Undo</IonButton>
+                                        <IonButton size="small" className="button-secondary" data-testid="fence-clear" disabled={!points.length} onClick={() => setPoints([])}>Clear</IonButton>
+                                    </>
+                                )}
+                                <IonButton size="small" className="button-secondary" data-testid="fence-me" disabled={!hasFix && !onRequestLocation} onClick={centreOnMe}>
+                                    Centre on me
+                                </IonButton>
+                            </div>
                             {editable && (
-                                <>
-                                    <IonButton size="small" className="button-secondary" data-testid="fence-undo" disabled={!history.length} onClick={undo}>Undo</IonButton>
-                                    <IonButton size="small" className="button-secondary" data-testid="fence-clear" disabled={!points.length} onClick={() => setPoints([])}>Clear</IonButton>
-                                </>
+                                <p className="settings-note">Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners.</p>
                             )}
-                            <IonButton size="small" className="button-secondary" data-testid="fence-me" disabled={!hasFix && !onRequestLocation} onClick={centreOnMe}>
-                                Centre on me
-                            </IonButton>
                         </div>
-                        {editable && (
-                            <p className="settings-note">Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners.</p>
-                        )}
-                    </div>
-                )}
-
-                <h3 className="settings-section">Timing</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonSelect
+                    )}
+                >
+                    <Setting
+                        helpTestId="time-limit-note"
+                        help={draft?.time_limit_s
+                            ? 'The hiders win if anyone is still hiding when it runs out. The clock starts when the seekers set off.'
+                            : 'The game goes on until every hider is found, and then the seekers win.'}
+                    >
+                        <Choice
+                            {...select}
                             label="Time limit"
                             data-testid="time-limit"
-                            interface="action-sheet"
                             value={(draft?.time_limit_s ?? 0) / 60}
-                            disabled={!editable}
                             onIonChange={(e) => setDraft((d) => ({ ...d, time_limit_s: e.detail.value * 60 }))}
                         >
                             {TIME_LIMITS_MIN.map((m) => (
                                 <IonSelectOption key={m} value={m}>{formatDuration(m * 60, 'No limit')}</IonSelectOption>
                             ))}
-                        </IonSelect>
-                    </IonItem>
-                    <IonItem>
-                        <IonSelect
+                        </Choice>
+                    </Setting>
+                    <Setting
+                        helpTestId="head-start-note"
+                        help={draft?.head_start_s
+                            ? 'The seekers wait this long while the hiders get away.'
+                            : 'The seekers set off as soon as the game starts.'}
+                    >
+                        <Choice
+                            {...select}
                             label="Head start"
                             data-testid="head-start"
-                            interface="action-sheet"
                             value={draft?.head_start_s ?? 0}
-                            disabled={!editable}
                             onIonChange={(e) => setDraft((d) => ({ ...d, head_start_s: e.detail.value }))}
                         >
                             {HEAD_STARTS_S.map((s) => (
                                 <IonSelectOption key={s} value={s}>{formatDuration(s)}</IonSelectOption>
                             ))}
-                        </IonSelect>
-                    </IonItem>
-                </IonList>
-                <p className="settings-note">
-                    Seekers wait out the head start. The time limit starts when they set off, and the
-                    hiders win if it runs out.
-                </p>
-
-                <h3 className="settings-section">Finding</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonSelect
+                        </Choice>
+                    </Setting>
+                    <Setting
+                        helpTestId="found-range-note"
+                        help="A hider can tap “I’ve been found” once a seeker is this close, and then joins the seekers."
+                    >
+                        <Choice
+                            {...select}
                             label="Found within"
                             data-testid="found-range"
-                            interface="action-sheet"
-                            value={draft?.found_range_m ?? FOUND_RANGE_DEFAULT_M}
-                            disabled={!editable}
+                            value={foundRange}
                             onIonChange={(e) => setDraft((d) => ({ ...d, found_range_m: e.detail.value }))}
                         >
                             {FOUND_RANGES_M.map((m) => (
-                                <IonSelectOption key={m} value={m}>{`${m}\u202Fm`}</IonSelectOption>
+                                <IonSelectOption key={m} value={m}>{metres(m)}</IonSelectOption>
                             ))}
-                        </IonSelect>
-                    </IonItem>
-                </IonList>
-                <p className="settings-note">
-                    A hider can tap “I’ve been found” once a seeker is this close, and joins the
-                    seekers. When everyone is found, the seekers win.
-                </p>
-
-                <h3 className="settings-section">Hiders see</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonSelect
-                            label="Seeker info"
-                            data-testid="seeker-info-mode"
-                            interface="action-sheet"
-                            value={seekerInfo}
+                        </Choice>
+                    </Setting>
+                    {/* Last in its card: the map it opens comes straight under it */}
+                    <Setting helpTestId="fence-note" help={playAreaHelp}>
+                        <IonToggle
+                            justify="space-between"
+                            data-testid="fence-toggle"
+                            checked={fenceOn}
                             disabled={!editable}
+                            onIonChange={(e) => toggleFence(e.detail.checked)}
+                        >
+                            Limit the play area
+                        </IonToggle>
+                    </Setting>
+                </Section>
+
+                <Section section={seekerSection} onRef={sectionRef(seekerSection.id)}>
+                    <Setting
+                        helpTestId="seeker-count-note"
+                        help={`${seekers === 1 ? 'One player is' : `${seekers} players are`} picked at random to seek, and everyone else hides. It takes at least ${seekers + 1} players.`}
+                    >
+                        <Choice
+                            {...select}
+                            label="Number of seekers"
+                            data-testid="seeker-count"
+                            value={seekers}
+                            onIonChange={(e) => setDraft((d) => ({ ...d, seeker_count: e.detail.value }))}
+                        >
+                            {SEEKER_COUNTS.map((n) => (
+                                <IonSelectOption key={n} value={n}>{String(n)}</IonSelectOption>
+                            ))}
+                        </Choice>
+                    </Setting>
+                    <Setting
+                        helpTestId="hider-blur-note"
+                        help={hiderBlur
+                            ? 'The slower a hider moves, the less exactly seekers see where they are. Anyone going faster than an 11-minute mile is seen exactly.'
+                            : 'Seekers always see exactly where each hider is.'}
+                    >
+                        <Choice
+                            {...select}
+                            label="See a still hider"
+                            data-testid="hider-blur"
+                            value={hiderBlur}
+                            onIonChange={(e) => setDraft((d) => ({ ...d, hider_blur_m: e.detail.value }))}
+                        >
+                            {HIDER_BLURS_M.map((m) => (
+                                <IonSelectOption key={m} value={m}>{m ? `Within ${metres(m)}` : 'Exactly'}</IonSelectOption>
+                            ))}
+                        </Choice>
+                    </Setting>
+                </Section>
+
+                <Section section={hiderSection} onRef={sectionRef(hiderSection.id)}>
+                    <Setting helpTestId="seeker-info-note" help={SEEKER_INFO_NOTES[seekerInfo]}>
+                        <Choice
+                            {...select}
+                            label="Know about seekers"
+                            data-testid="seeker-info-mode"
+                            value={seekerInfo}
                             onIonChange={(e) => setDraft((d) => ({ ...d, seeker_info: e.detail.value }))}
                         >
                             {SEEKER_INFO_OPTIONS.map(({ value, label }) => (
                                 <IonSelectOption key={value} value={value}>{label}</IonSelectOption>
                             ))}
-                        </IonSelect>
-                    </IonItem>
+                        </Choice>
+                    </Setting>
+                    {/* Only asked where an alert is what hiders get */}
                     {seekerInfo === 'nearby' && (
-                        <IonItem>
-                            <IonSelect
+                        <Setting
+                            helpTestId="seeker-alert-note"
+                            help="Hiders are alerted when a seeker comes this close. It is never more than the found range."
+                        >
+                            <Choice
+                                {...select}
                                 label="Alert within"
                                 data-testid="seeker-alert"
-                                interface="action-sheet"
                                 // Never more than the found range: a longer one is shown, and saved, as the range
                                 value={alertM}
-                                disabled={!editable}
                                 onIonChange={(e) => setDraft((d) => ({ ...d, seeker_alert_m: e.detail.value }))}
                             >
                                 {alertChoices.map((m) => (
-                                    <IonSelectOption key={m} value={m}>{`${m}\u202Fm`}</IonSelectOption>
+                                    <IonSelectOption key={m} value={m}>{metres(m)}</IonSelectOption>
                                 ))}
-                            </IonSelect>
-                        </IonItem>
+                            </Choice>
+                        </Setting>
                     )}
-                </IonList>
-                <p className="settings-note" data-testid="seeker-info-note">{SEEKER_INFO_NOTES[seekerInfo]}</p>
-
-                <h3 className="settings-section">Seekers see</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonSelect
-                            label="A still hider"
-                            data-testid="hider-blur"
-                            interface="action-sheet"
-                            value={hiderBlur}
-                            disabled={!editable}
-                            onIonChange={(e) => setDraft((d) => ({ ...d, hider_blur_m: e.detail.value }))}
-                        >
-                            {HIDER_BLURS_M.map((m) => (
-                                <IonSelectOption key={m} value={m}>{m ? `Within ${m}\u202Fm` : 'Exactly'}</IonSelectOption>
-                            ))}
-                        </IonSelect>
-                    </IonItem>
-                </IonList>
-                <p className="settings-note" data-testid="hider-blur-note">
-                    {hiderBlur
-                        ? 'The slower a hider moves, the less exactly seekers see where they are. Anyone going faster than an 11-minute mile is seen exactly.'
-                        : 'Seekers always see exactly where each hider is.'}
-                </p>
-
-                <h3 className="settings-section">Jamming</h3>
-                <IonList inset className="settings-list">
-                    <IonItem>
-                        <IonLabel>
-                            <h2>Hiders can jam</h2>
-                            <p>Hides them from seekers briefly</p>
-                        </IonLabel>
+                    <Setting
+                        helpTestId="jam-note"
+                        help={jam.enabled
+                            ? 'While a hider jams, they vanish from the seekers’ list and map.'
+                            : 'Seekers can track every hider for the whole game.'}
+                    >
                         <IonToggle
-                            slot="end"
-                            aria-label="Hiders can jam"
+                            justify="space-between"
                             data-testid="jam-toggle"
                             checked={jam.enabled}
                             disabled={!editable}
                             onIonChange={(e) => setDraft((d) => ({ ...d, jam_enabled: e.detail.checked }))}
-                        />
-                    </IonItem>
+                        >
+                            Hiders can jam
+                        </IonToggle>
+                    </Setting>
                     {/* The two times only matter, and only show, while jamming is on */}
                     {jam.enabled && (
-                        <IonItem>
-                            <IonSelect
+                        <Setting helpTestId="jam-duration-note" help="How long a hider stays hidden each time.">
+                            <Choice
+                                {...select}
                                 label="Jam lasts"
                                 data-testid="jam-duration"
-                                interface="action-sheet"
                                 value={jam.duration_s}
-                                disabled={!editable}
                                 onIonChange={(e) => setDraft((d) => ({ ...d, jam_duration_s: e.detail.value }))}
                             >
                                 {JAM_DURATIONS_S.map((s) => (
                                     <IonSelectOption key={s} value={s}>{formatDuration(s)}</IonSelectOption>
                                 ))}
-                            </IonSelect>
-                        </IonItem>
+                            </Choice>
+                        </Setting>
                     )}
                     {jam.enabled && (
-                        <IonItem>
-                            <IonSelect
+                        <Setting
+                            helpTestId="jam-charge-note"
+                            help="How long a jam takes to be ready: from when the seekers set off, and again after each one."
+                        >
+                            <Choice
+                                {...select}
                                 label="Charge time"
                                 data-testid="jam-charge"
-                                interface="action-sheet"
                                 value={jam.charge_s / 60}
-                                disabled={!editable}
                                 onIonChange={(e) => setDraft((d) => ({ ...d, jam_charge_s: e.detail.value * 60 }))}
                             >
                                 {JAM_CHARGES_MIN.map((m) => (
                                     <IonSelectOption key={m} value={m}>{formatDuration(m * 60)}</IonSelectOption>
                                 ))}
-                            </IonSelect>
-                        </IonItem>
+                            </Choice>
+                        </Setting>
                     )}
-                </IonList>
-                <p className="settings-note" data-testid="jam-note">
-                    {jam.enabled
-                        ? 'While a hider jams, they vanish from the seekers’ list and map. A jam charges from the moment the seekers set off, and again after each one.'
-                        : 'Seekers can track every hider for the whole game.'}
-                </p>
+                </Section>
 
                 <IonToast isOpen={!!error} message={error} duration={4000} onDidDismiss={() => setError('')} />
             </IonContent>
