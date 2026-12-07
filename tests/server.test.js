@@ -607,6 +607,55 @@ test('the last hider found ends the game, and back in the lobby nobody is on a s
     for (const one of [near, far, host]) assert.equal(players.get(one.data.player_token).is_seeker, false, 'no side until the next game picks');
 });
 
+test('a found hider who leaves keeps their place, time and name in the results', { skip }, async () => {
+    const { lobbyId, host, near, far } = await foundGame();
+    await ack(near.socket, 'update-player', { name: 'Maya' });
+    await ack(far.socket, 'update-player', { name: 'Priya' });
+    await ack(host.socket, 'start-game');
+    const [maya, priya] = [near.data.player_id, far.data.player_id];
+    const without = (count) => nextState(host.socket, (s) => s.players.length === count);
+
+    // A find is kept with the name the hider had
+    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'success');
+    const first = game.lobbies.get(lobbyId).game.found[0];
+    assert.deepEqual([first.player_id, first.name], [maya, 'Maya']);
+
+    // Leaving in the middle of the game: still found, and still Maya
+    let gone = without(2);
+    await ack(near.socket, 'leave-lobby');
+    let state = await gone;
+    assert.equal(state.phase, 'playing');
+    assert.deepEqual(state.game.found, [first]);
+    assert.equal(state.players.some((p) => p.player_id === maya), false, 'though she is out of the list of players');
+
+    // The game ends; a name changed since the find is the one they leave with
+    const ended = nextState(host.socket, (s) => s.phase === 'ended');
+    assert.equal((await ack(far.socket, 'found', NEAR)).status, 'success');
+    const second = (await ended).game.found[1];
+    assert.deepEqual([second.player_id, second.name], [priya, 'Priya']);
+    await ack(far.socket, 'update-player', { name: 'Priya P' });
+    gone = without(1);
+    await ack(far.socket, 'leave-lobby');
+    state = await gone;
+    assert.equal(state.phase, 'ended');
+    assert.deepEqual(state.game.found, [first, { ...second, name: 'Priya P' }], 'the same order and times, for whoever is still looking');
+    assert.deepEqual(state.game.result, { reason: 'all_found', winner: 'seekers' });
+
+    // The host taking a player out, or a phone that never comes back, goes the same way
+    const again = await join({ lobby_id: lobbyId });
+    await ack(host.socket, 'reset-game');
+    seek(host);
+    await ack(again.socket, 'update-location', NEAR);
+    await ack(host.socket, 'update-location', SEEKER);
+    await ack(host.socket, 'start-game');
+    assert.equal((await ack(again.socket, 'found', NEAR)).status, 'success');
+    gone = without(1);
+    await ack(host.socket, 'kick-player', { player_id: again.data.player_id });
+    state = await gone;
+    assert.deepEqual(state.game.found.map((f) => [f.player_id, f.name]), [[again.data.player_id, again.data.state.players.find((p) => p.player_id === again.data.player_id).name]]);
+    assert.equal(game.lobbies.get(lobbyId).game.found.length, 1, 'one game\'s results don\'t carry into the next');
+});
+
 test('finding waits out the head start and needs a recent seeker fix', { skip }, async () => {
     const { lobbyId, host, near } = await foundGame();
     await ack(host.socket, 'update-settings', { settings: { head_start_s: 60 } });
@@ -1010,6 +1059,126 @@ test('someone who joins late is given everyone\'s chat, not what a side said bef
     const heard = new Promise((resolve) => late.once('chat-message', resolve));
     await ack(host.socket, 'chat-send', { text: 'and now you', channel: 'hiders' });
     assert.equal((await heard).text, 'and now you');
+});
+
+test('a message can be given an emoji, one from each player, and everyone who has it is told', { skip }, async () => {
+    const { lobbyId, host } = await hostedLobby();
+    const maya = await join({ lobby_id: lobbyId });
+    const lobby = game.lobbies.get(lobbyId);
+    const [hank, her] = [host.data.player_id, maya.data.player_id];
+    const told = (socket) => new Promise((resolve) => socket.once('chat-reaction', resolve));
+    const react = (who, emoji, messageId = 1) => ack(who.socket, 'chat-react', { message_id: messageId, emoji });
+    await ack(host.socket, 'chat-send', { text: 'Ready?' });
+
+    // Maya gives it a thumb: both phones are told who gave what
+    let [toHost, toMaya] = [told(host.socket), told(maya.socket)];
+    const first = await react(maya, '👍');
+    assert.deepEqual([first.status, first.reactions], ['success', { '👍': [her] }]);
+    assert.deepEqual(await toHost, { id: 1, reactions: { '👍': [her] } });
+    assert.deepEqual(await toMaya, await toHost);
+
+    // The sender can react to their own message, and joins her
+    await react(host, '👍');
+    assert.deepEqual(lobby.chat[0].reactions, { '👍': [her, hank] });
+    // A second from the same player replaces their first
+    toHost = told(host.socket);
+    await react(maya, '😂');
+    assert.deepEqual((await toHost).reactions, { '👍': [hank], '😂': [her] });
+    await react(maya, '😂');
+    assert.deepEqual(lobby.chat[0].reactions, { '👍': [hank], '😂': [her] }, 'the same again changes nothing');
+
+    // Someone who joins late, or comes back, is given them with the message
+    const late = connect(base, { path: SOCKET_PATH, auth: { lobby_id: lobbyId }, reconnection: false, transports: ['websocket'] });
+    sockets.push(late);
+    const history = await new Promise((resolve) => late.once('chat-history', resolve));
+    assert.deepEqual(history.messages[0].reactions, { '👍': [hank], '😂': [her] });
+
+    // Taken off again: the last one off leaves the message as it was sent
+    toMaya = told(maya.socket);
+    await react(maya, null);
+    assert.deepEqual(await toMaya, { id: 1, reactions: { '👍': [hank] } });
+    await react(host, null);
+    assert.equal('reactions' in lobby.chat[0], false);
+    assert.equal((await react(host, null)).status, 'success', 'taking off what isn\'t there is no error');
+
+    // Only the set emoji, and only a message that is there
+    await react(host, '👀');
+    for (const emoji of ['🎉', '👍👍', '👍 ', 'x', '', 7, undefined, {}, ['👍'], '__proto__', 'constructor']) {
+        assert.equal((await react(maya, emoji)).status, 'validation_error', JSON.stringify(emoji));
+    }
+    for (const messageId of [999, 0, -1, '1', 1.5, null, {}]) {
+        assert.equal((await react(maya, '👍', messageId)).status, 'not_found', JSON.stringify(messageId));
+    }
+    assert.deepEqual(lobby.chat[0].reactions, { '👀': [hank] }, 'nothing refused is kept');
+
+    // No one can flood the lobby with them
+    lobby.players.get(maya.data.player_token).chat_react_times = [];
+    for (let i = 0; i < 12; i++) assert.equal((await react(maya, i % 2 ? '👍' : '❤️')).status, 'success');
+    assert.equal((await react(maya, '😮')).status, 'too_fast');
+    assert.equal((await react(host, '😮')).status, 'success', 'someone else isn\'t held up by it');
+});
+
+test('a reply names a message of the same chat, and reactions go only to who has the message', { skip }, async () => {
+    const { lobbyId, host, near: maya, far: priya } = await foundGame();
+    const lobby = game.lobbies.get(lobbyId);
+    await ack(host.socket, 'start-game');
+    const reacted = new Map([host, maya, priya].map((p) => [p, []]));
+    for (const [p, list] of reacted) p.socket.on('chat-reaction', (change) => list.push(change));
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+    const say = async (who, payload) => (await ack(who.socket, 'chat-send', payload));
+
+    const plan = (await say(maya, { text: 'by the bins', channel: 'hiders' })).message;
+    const call = (await say(host, { text: 'ready or not' })).message;
+    const hunt = (await say(host, { text: 'closing in', channel: 'seekers' })).message;
+
+    // An answer carries the number of the message it answers
+    const heard = new Promise((resolve) => maya.socket.once('chat-message', resolve));
+    const answer = await say(priya, { text: 'which bins?', channel: 'hiders', reply_to: plan.id });
+    assert.deepEqual([answer.status, answer.message.reply_to], ['success', plan.id]);
+    assert.equal((await heard).reply_to, plan.id);
+    assert.equal('reply_to' in plan, false, 'a message that answers nothing says nothing');
+    // In everyone's chat, across the two sides
+    assert.equal((await say(maya, { text: 'never', reply_to: call.id })).message.reply_to, call.id);
+
+    // Never out of its own chat: a side's message can't be quoted to everyone,
+    // nor everyone's into a side, nor one side's by the other
+    const kept = lobby.chat.length;
+    assert.equal((await say(priya, { text: 'look what Maya said', reply_to: plan.id })).status, 'validation_error');
+    assert.equal((await say(priya, { text: 'psst', channel: 'hiders', reply_to: call.id })).status, 'validation_error');
+    assert.equal((await say(host, { text: 'aha', channel: 'seekers', reply_to: plan.id })).status, 'validation_error');
+    assert.equal((await say(host, { text: 'aha', reply_to: plan.id })).status, 'validation_error');
+    for (const replyTo of [9999, 0, -1, '1', 1.5, {}, 'first', true]) {
+        assert.equal((await say(priya, { text: 'hello', reply_to: replyTo })).status, 'validation_error', JSON.stringify(replyTo));
+    }
+    assert.equal((await say(priya, { text: 'hello', reply_to: null })).status, 'success', 'none named is no reply');
+    assert.equal(lobby.chat.length, kept + 1, 'nothing refused is kept');
+
+    // A hider's reaction to a hiders' message: the hiders are told, the seeker never
+    assert.equal((await ack(priya.socket, 'chat-react', { message_id: plan.id, emoji: '👀' })).status, 'success');
+    await settle();
+    assert.deepEqual([reacted.get(maya).length, reacted.get(priya).length, reacted.get(host).length], [1, 1, 0]);
+    // The seeker can't react to it, and is told no more than for a message that was never there
+    const refused = await ack(host.socket, 'chat-react', { message_id: plan.id, emoji: '👍' });
+    assert.equal(refused.status, 'not_found');
+    assert.deepEqual(refused, await ack(host.socket, 'chat-react', { message_id: 9999, emoji: '👍' }));
+    // To everyone's, from either side, and everyone is told
+    await ack(maya.socket, 'chat-react', { message_id: call.id, emoji: '😂' });
+    await settle();
+    assert.deepEqual([reacted.get(maya).length, reacted.get(priya).length, reacted.get(host).length], [2, 2, 1]);
+
+    // A hider who is caught: the hiders' messages are no longer hers to react
+    // to, and what the seekers said before she joined them never was
+    lobby.players.get(maya.data.player_token).chat_times = [];
+    assert.equal((await ack(maya.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await ack(maya.socket, 'chat-react', { message_id: plan.id, emoji: '❤️' })).status, 'not_found');
+    assert.equal((await ack(maya.socket, 'chat-react', { message_id: hunt.id, emoji: '❤️' })).status, 'not_found');
+    assert.equal((await say(maya, { text: 'so that was the plan', channel: 'seekers', reply_to: hunt.id })).status, 'validation_error');
+    // Nor is she told of what the hiders go on to give
+    for (const list of reacted.values()) list.length = 0;
+    await ack(priya.socket, 'chat-react', { message_id: plan.id, emoji: '😢' });
+    await settle();
+    assert.deepEqual([reacted.get(maya).length, reacted.get(priya).length, reacted.get(host).length], [0, 1, 0]);
+    assert.deepEqual(lobby.chat.find((m) => m.id === plan.id).reactions, { '😢': [priya.data.player_id] });
 });
 
 test('a picture in the chat reaches everyone as a message, and is fetched by its own address', { skip }, async () => {

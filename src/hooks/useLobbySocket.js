@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { API_ORIGIN, SOCKET_PATH } from '../utils/api.js';
 import { currentSubscription } from '../utils/push.js';
-import { withMessage, CHAT_HISTORY } from '../utils/chat.js';
+import { withMessage, withReactions, CHAT_HISTORY } from '../utils/chat.js';
 
 // High-level join state of the lobby connection
 export const JOIN_STATE = {
@@ -220,6 +220,8 @@ function useLobbySocket(lobbyId, credentials, onJoined)
         // The chat: all of it on (re)joining, then each message as it's sent
         socket.on('chat-history', (data) => setChat(Array.isArray(data?.messages) ? data.messages.slice(-CHAT_HISTORY) : []));
         socket.on('chat-message', (message) => setChat((current) => withMessage(current, message)));
+        // Somebody put an emoji on a message, or took theirs off
+        socket.on('chat-reaction', (change) => setChat((current) => withReactions(current, change)));
         socket.on('player-found', (data) => { if (data) setFoundNotice({ ...data, at: Date.now() }); });
         socket.on('player-jammed', (data) => { if (data) setJamNotice({ ...data, at: Date.now() }); });
 
@@ -283,10 +285,14 @@ function useLobbySocket(lobbyId, credentials, onJoined)
     // With a picture ({ data: bytes, width, height }, see utils/chatImage.js),
     // which gets longer to arrive: it's far bigger than anything else sent
     // `channel` is who it's for: 'all', or the sender's own side ('seekers',
-    // 'hiders'), which the server checks
-    const sendChat = useCallback((text, image = null, channel = 'all') => (image
-        ? emitWithAck(socketRef.current, 'chat-send', { text, image, channel }, IMAGE_ACK_TIMEOUT_MS)
-        : send('chat-send', { text, channel })), [send]);
+    // 'hiders'), which the server checks. `replyTo` is the id of the message
+    // it answers, if any
+    const sendChat = useCallback((text, image = null, channel = 'all', replyTo = null) => (image
+        ? emitWithAck(socketRef.current, 'chat-send', { text, image, channel, reply_to: replyTo }, IMAGE_ACK_TIMEOUT_MS)
+        : send('chat-send', { text, channel, reply_to: replyTo })), [send]);
+    // Put one of the set emoji on a message (utils/chat.js CHAT_REACTIONS),
+    // or take this player's off with null. It comes back as 'chat-reaction'
+    const reactChat = useCallback((messageId, emoji) => send('chat-react', { message_id: messageId, emoji }), [send]);
 
     // A hider's jammer: the server decides (it rejects with 'charging', 'jam_off', …)
     const startJam = useCallback(() => send('jam'), [send]);
@@ -333,6 +339,7 @@ function useLobbySocket(lobbyId, credentials, onJoined)
         avatars,
         chat,
         sendChat,
+        reactChat,
         clockOffset,
         connectionState,
         lastSyncTime,

@@ -12,7 +12,7 @@ const { isAllowedOrigin } = require('./origins');
 const {
     PHASE, LIMITS, DEFAULT_SETTINGS, applySettings, isOutOfBounds, isValidAvatar, distanceMeters, nearestSeeker, seekerInfoFor, jamStatus, isJamming,
     BLUR, FIX_HISTORY_MS, hiderSpeed, nextBlurShare, blurredPosition, cleanChatText, cleanChatImage,
-    chatSide, cleanChatChannel, seesChatMessage, pickSeekers, playersNeeded
+    chatSide, cleanChatChannel, seesChatMessage, pickSeekers, playersNeeded, CHAT_REACTIONS, withReaction
 } = require('./game');
 const { cleanSubscription, createPushSender } = require('./push');
 
@@ -362,9 +362,19 @@ function createGameServer(options = {})
     function removePlayer(lobbyId, token)
     {
         const lobby = lobbies.get(lobbyId);
-        if (!lobby || !lobby.players.delete(token)) return;
+        const player = lobby?.players.get(token);
+        if (!player) return;
+        lobby.players.delete(token);
 
         if (lobby.players.size === 0) return deleteLobby(lobbyId);
+        // Their place in the game's results stays theirs. The phones show a
+        // found hider's name from the list of players, which no longer has
+        // them: so the record of the find takes the name they left with
+        if (lobby.game?.found?.some((one) => one.player_id === player.player_id))
+        {
+            const found = lobby.game.found.map((one) => (one.player_id === player.player_id ? { ...one, name: player.name } : one));
+            lobby.game = { ...lobby.game, found };
+        }
         if (lobby.host_token === token) chooseNewHost(lobby);
         endIfNoHiders(lobbyId, lobby, { reason: 'no_hiders', winner: null });
         scheduleBroadcast(lobbyId);
@@ -470,7 +480,10 @@ function createGameServer(options = {})
             ends_at: lobby.settings.time_limit_s ? headStartEnds + lobby.settings.time_limit_s * 1000 : null,
             ended_at: null,
             result: null,
-            found: [],  // [{ player_id, at }] in the order hiders were found
+            // [{ player_id, name, at }] in the order hiders were found. The
+            // name is the one they had then; a phone shows their name now
+            // while they're still in the lobby, and this one once they've left
+            found: [],
         };
 
         clearGameTimers(lobby);
@@ -525,6 +538,18 @@ function createGameServer(options = {})
     // The chat as one player is given it: everyone's, and their own side's
     // since they came onto it (game.js seesChatMessage)
     const chatFor = (lobby, player) => lobby.chat.filter((message) => seesChatMessage(message, player));
+
+    // Something about a chat message, to the phones that were given the
+    // message and no others: the whole lobby for everyone's chat, and for a
+    // side's each of its players' own phones (never the lobby's room)
+    function emitAboutMessage(lobbyId, lobby, message, event, payload)
+    {
+        if ((message.channel ?? 'all') === 'all') return void io.to(lobbyId).emit(event, payload);
+        for (const other of lobby.players.values())
+        {
+            if (other.socket_id && seesChatMessage(message, other)) io.to(other.socket_id).emit(event, payload);
+        }
+    }
 
     /**
      * Put a player on a side. Their side's chat starts again from now, and
@@ -593,7 +618,9 @@ function createGameServer(options = {})
             jamTimers: new Set(),
             // The lobby's chats, in one list: [{ id, player_id, name, channel,
             // text, at, image? }], oldest first. `channel` is 'all', or the
-            // side a message is for ('seekers', 'hiders')
+            // side a message is for ('seekers', 'hiders'). One may also carry
+            // `reply_to`, the id of the message it answers, and `reactions`:
+            // { emoji: [player_id, …] }
             chat: [],
             next_message_id: 1,
             // Pictures sent in the chat, by ID: { bytes, type }. Fetched one
@@ -799,8 +826,9 @@ function createGameServer(options = {})
         // ({ data: bytes, width, height }, compressed on the phone), or both.
         // Each side also has a chat of its own: `channel` 'seekers' or
         // 'hiders' reaches only who is on that side, and only its own
-        // players may write to it
-        on('chat-send', ({ text, image, channel } = {}, ack, currentLobby, p) =>
+        // players may write to it. `reply_to` is the id of a message this
+        // one answers: one in the same chat, that the sender was given
+        on('chat-send', ({ text, image, channel, reply_to: replyTo } = {}, ack, currentLobby, p) =>
         {
             const to = cleanChatChannel(channel);
             if (!to) return reply(ack, { status: 'validation_error', description: 'There is no such chat.' });
@@ -813,6 +841,18 @@ function createGameServer(options = {})
             if (to !== 'all' && to !== chatSide(p))
             {
                 return reply(ack, { status: 'wrong_side', description: `You’re not one of the ${to} now, so that wasn’t sent.` });
+            }
+            let answered = null;
+            if (replyTo !== undefined && replyTo !== null)
+            {
+                answered = Number.isInteger(replyTo) ? currentLobby.chat.find((m) => m.id === replyTo) : null;
+                // The same chat: an answer in everyone's must not point into
+                // a side's. And one the sender has: nobody can name a message
+                // from before they came onto their side
+                if (!answered || (answered.channel ?? 'all') !== to || !seesChatMessage(answered, p))
+                {
+                    return reply(ack, { status: 'validation_error', description: 'That message can’t be replied to any more.' });
+                }
             }
             const hasImage = image !== undefined && image !== null;
             const picture = hasImage ? cleanChatImage(image) : null;
@@ -841,6 +881,7 @@ function createGameServer(options = {})
             p.chat_times.push(now);
 
             const message = { id: currentLobby.next_message_id++, player_id: p.player_id, name: p.name, channel: to, text: clean, at: now };
+            if (answered) message.reply_to = answered.id;
             if (picture)
             {
                 p.chat_image_times.push(now);
@@ -850,16 +891,43 @@ function createGameServer(options = {})
             }
             currentLobby.chat.push(message);
             forgetOldChat(currentLobby);
-            if (to === 'all') io.to(lobbyId).emit('chat-message', message);
-            else
-            {
-                // One side's: to each of its players' own phones, the sender's included
-                for (const other of currentLobby.players.values())
-                {
-                    if (other.socket_id && seesChatMessage(message, other)) io.to(other.socket_id).emit('chat-message', message);
-                }
-            }
+            // (one side's: to each of its players' own phones, the sender's included)
+            emitAboutMessage(lobbyId, currentLobby, message, 'chat-message', message);
             reply(ack, { status: 'success', message });
+        });
+
+        // A reaction to a chat message: one of the set emoji, or null to take
+        // this player's off. Each player has one on a message at most, so a
+        // second replaces the first. Whoever was given the message is told
+        on('chat-react', ({ message_id: messageId, emoji } = {}, ack, currentLobby, p) =>
+        {
+            if (emoji !== null && !CHAT_REACTIONS.includes(emoji))
+            {
+                return reply(ack, { status: 'validation_error', description: 'That isn’t a reaction this chat has.' });
+            }
+            const index = Number.isInteger(messageId) ? currentLobby.chat.findIndex((m) => m.id === messageId) : -1;
+            const message = currentLobby.chat[index];
+            // One this player was never given is no more there than one that
+            // has gone: the other side's messages can't be felt for by number
+            if (!message || !seesChatMessage(message, p))
+            {
+                return reply(ack, { status: 'not_found', description: 'That message isn’t in the chat any more.' });
+            }
+            const now = Date.now();
+            p.chat_react_times = (p.chat_react_times ?? []).filter((at) => now - at < LIMITS.chatReactBurstMs);
+            if (p.chat_react_times.length >= LIMITS.chatReactBurst)
+            {
+                return reply(ack, { status: 'too_fast', description: 'You’re reacting too quickly. Wait a moment.' });
+            }
+            p.chat_react_times.push(now);
+
+            const reactions = withReaction(message.reactions, p.player_id, emoji);
+            // A new object: the one already sent to phones is left as it was
+            const next = { ...message, reactions };
+            if (Object.keys(reactions).length === 0) delete next.reactions;
+            currentLobby.chat[index] = next;
+            emitAboutMessage(lobbyId, currentLobby, next, 'chat-reaction', { id: next.id, reactions });
+            reply(ack, { status: 'success', reactions });
         });
 
         // Whether the app is on screen: notifications skip players looking at it
@@ -897,7 +965,7 @@ function createGameServer(options = {})
 
             changeSide(currentLobby, p, true);
             clearJam(p);
-            game.found = [...(game.found || []), { player_id: p.player_id, at: now }];
+            game.found = [...(game.found || []), { player_id: p.player_id, name: p.name, at: now }];
             const hidersLeft = [...currentLobby.players.values()].filter((q) => !q.is_seeker).length;
             io.to(lobbyId).emit('player-found', { player_id: p.player_id, name: p.name, hiders_left: hidersLeft });
             notifyFound(lobbyId, currentLobby, p, hidersLeft);

@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { withMessage, unreadCount, inChannel, sideChannel, EVERYONE, CHAT_MAX_CHARS, CHAT_HISTORY } from '../src/utils/chat.js';
+import {
+    withMessage, unreadCount, inChannel, sideChannel, EVERYONE, CHAT_MAX_CHARS, CHAT_HISTORY,
+    CHAT_REACTIONS as PHONE_REACTIONS, withReactions, reactionsOf, ownReaction, messageExcerpt, listNames
+} from '../src/utils/chat.js';
 import { fitWithin, formatBytes, CHAT_IMAGE_MAX_BYTES, CHAT_IMAGE_MAX_SIDE } from '../src/utils/chatImage.js';
 
 const require = createRequire(import.meta.url);
-const { LIMITS, cleanChatText, cleanChatImage, CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage } = require('../server/game.js');
+const { LIMITS, cleanChatText, cleanChatImage, CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage, CHAT_REACTIONS, withReaction } = require('../server/game.js');
 
 // The first bytes of each kind of file, with something after them
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600, 7)]);
@@ -135,4 +138,70 @@ test('unread counts other people\'s messages since the last one seen', () => {
     assert.equal(unreadCount(chat, 2, 1), 2);
     assert.equal(unreadCount(chat, 5, 1), 0);
     assert.equal(unreadCount([], 0, 1), 0);
+});
+
+test('the phone and the server offer the same reactions', () => {
+    assert.deepEqual(PHONE_REACTIONS, [...CHAT_REACTIONS]);
+    assert.equal(new Set(CHAT_REACTIONS).size, CHAT_REACTIONS.length, 'each one once');
+    assert.ok(Object.isFrozen(CHAT_REACTIONS));
+});
+
+test('a player has one reaction on a message: a second replaces it, and it can be taken off', () => {
+    const [thumb, heart, laugh] = CHAT_REACTIONS;
+    let reactions = withReaction(undefined, 'maya', thumb);
+    assert.deepEqual(reactions, { [thumb]: ['maya'] });
+    reactions = withReaction(reactions, 'theo', thumb);
+    assert.deepEqual(reactions, { [thumb]: ['maya', 'theo'] }, 'in the order they reacted');
+    assert.deepEqual(withReaction(reactions, 'maya', thumb), { [thumb]: ['theo', 'maya'] }, 'given again, it is still one');
+
+    // Another emoji from the same player: the first goes
+    const changed = withReaction(reactions, 'maya', laugh);
+    assert.deepEqual(changed, { [thumb]: ['theo'], [laugh]: ['maya'] });
+    assert.deepEqual(reactions, { [thumb]: ['maya', 'theo'] }, 'what it was given is left alone');
+    // Kept in the list's order, whatever order they were given in
+    assert.deepEqual(Object.keys(withReaction(changed, 'jordan', heart)), [thumb, heart, laugh]);
+
+    // Taken off; the last one off leaves nothing
+    assert.deepEqual(withReaction(changed, 'maya', null), { [thumb]: ['theo'] });
+    assert.deepEqual(withReaction({ [thumb]: ['theo'] }, 'theo', null), {});
+    assert.deepEqual(withReaction({ [thumb]: ['theo'] }, 'nobody', null), { [thumb]: ['theo'] });
+    // Anything that isn't one of the set is never kept, whatever was there
+    assert.deepEqual(withReaction({ '🎉': ['x'], [thumb]: 'theo', __proto__: null }, 'maya', '🎉'), {});
+});
+
+test('the phone shows who reacted, and takes a change to them as the server sends it', () => {
+    const [thumb, heart, laugh] = PHONE_REACTIONS;
+    const list = [message(1), { ...message(2), reactions: { [laugh]: [7], [thumb]: [5, 7] } }, message(3)];
+
+    // In the set order, with whether this player is among them
+    assert.deepEqual(reactionsOf(list[1], 5), [{ emoji: thumb, players: [5, 7], mine: true }, { emoji: laugh, players: [7], mine: false }]);
+    assert.deepEqual(reactionsOf(list[0], 5), []);
+    assert.deepEqual(reactionsOf({ ...message(4), reactions: { '🎉': [1], [heart]: 'no' } }, 5), [], 'only the set, only lists');
+    assert.equal(ownReaction(list[1], 5), thumb);
+    assert.equal(ownReaction(list[1], 7), thumb, 'the first of theirs, were there ever two');
+    assert.equal(ownReaction(list[1], 9), null);
+    assert.equal(ownReaction(list[0], 5), null);
+
+    // A change replaces that message's reactions, and only that message's
+    const changed = withReactions(list, { id: 1, reactions: { [heart]: [5] } });
+    assert.deepEqual(changed[0].reactions, { [heart]: [5] });
+    assert.equal(changed[1], list[1]);
+    assert.equal(list[0].reactions, undefined, 'the list it was given is left alone');
+    // None left: the message has no reactions at all
+    assert.equal('reactions' in withReactions(list, { id: 2, reactions: {} })[1], false);
+    assert.equal('reactions' in withReactions(list, { id: 2 })[1], false);
+    // About a message this phone doesn't have (the other side's, or one too old): nothing changes
+    assert.equal(withReactions(list, { id: 99, reactions: { [thumb]: [1] } }), list);
+    assert.equal(withReactions(list, null), list);
+});
+
+test('a quoted message is its words, or says it was a picture', () => {
+    assert.equal(messageExcerpt({ text: 'by the bins' }), 'by the bins');
+    assert.equal(messageExcerpt({ text: 'look', image: { id: 'x' } }), 'look');
+    assert.equal(messageExcerpt({ text: '', image: { id: 'x' } }), 'Picture');
+    assert.equal(messageExcerpt(undefined), '');
+    assert.equal(listNames([]), '');
+    assert.equal(listNames(['You']), 'You');
+    assert.equal(listNames(['You', 'Maya']), 'You and Maya');
+    assert.equal(listNames(['You', 'Maya', 'Theo']), 'You, Maya and Theo');
 });

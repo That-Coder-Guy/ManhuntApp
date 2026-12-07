@@ -2387,14 +2387,22 @@ ion-segment.chat-tab-switch--side::before {
   list-style: none;
 }
 
-/* Other people's on the left, your own on the right */
+/* Other people's on the left, your own on the right. Never so wide that
+   the face beside it (.chat-more) has no room */
 .chat-message {
+  position: relative;
   align-self: flex-start;
-  max-width: 85%;
+  max-width: min(85%, calc(100% - 2.75rem));
   padding: var(--space-2) var(--space-3);
   border: var(--hairline);
   border-radius: var(--radius-card);
   background: var(--ink-3);
+  transition: box-shadow 400ms var(--ease);
+}
+
+/* The message a quote led to, for a moment */
+.chat-message--flash {
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .chat-message--mine {
@@ -2439,6 +2447,240 @@ ion-content.chat-content p.chat-text {
   line-height: 1.375rem;
   color: var(--text-1);
   overflow-wrap: anywhere;
+}
+
+/* Beside each message, on the side away from the screen's edge: opens the
+   row to react or reply (a tap on the message does too). It takes no room
+   in the message, so a message is as wide as it was without it */
+.chat-more {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: 0 var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.chat-message--mine .chat-more {
+  left: auto;
+  right: 100%;
+}
+
+.chat-more[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+/* The message this one answers, quoted above its words: who, and a line of
+   what. Tapped, it leads back to that message */
+.chat-quote {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: var(--space-2) 0 var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--ink-1);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-quote-name {
+  font-size: var(--fs-meta);
+  line-height: 1rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.chat-quote-text {
+  min-width: 0;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+ion-content.chat-content p.chat-quote--gone {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  font-style: italic;
+  color: var(--text-3);
+  cursor: default;
+}
+
+/* Under a message's words: each emoji it was given, and by how many. They
+   wrap inside the message's width and never add to it (as the picture of a
+   message with no words does) */
+.chat-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  width: 0;
+  min-width: 100%;
+  margin-top: var(--space-2);
+}
+
+/* (kept slim: two fit side by side in the narrowest message there is) */
+.chat-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1875rem;
+  height: 2rem;
+  padding: 0 0.375rem;
+  border: var(--hairline);
+  border-radius: 1rem;
+  background: var(--ink-2);
+  color: var(--text-2);
+  font: 500 var(--fs-meta) / 1 var(--font-mono);
+  cursor: pointer;
+}
+
+/* The one this player gave */
+.chat-reaction--mine {
+  border-color: var(--accent);
+  background: var(--ink-1);
+  color: var(--text-1);
+}
+
+.chat-reaction-emoji {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* The row a tapped message opens under itself: the emoji, then Reply. On
+   the message's own side of the conversation */
+.chat-actions {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.chat-actions--mine {
+  align-self: flex-end;
+}
+
+.chat-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: var(--space-1);
+  border: var(--hairline);
+  border-radius: 1.5rem;
+  background: var(--ink-2);
+}
+
+.chat-react {
+  flex: 0 1 2.5rem;
+  min-width: 2rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 1.375rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The one already given: tapping it takes it back */
+.chat-react--on {
+  background: var(--ink-4);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.chat-reply {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 2.5rem;
+  margin-inline-start: var(--space-1);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-inline-start: var(--hairline);
+  background: none;
+  color: var(--text-1);
+  font: 500 var(--fs-caption) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.chat-reply ion-icon {
+  font-size: var(--icon-size);
+  color: var(--text-2);
+}
+
+/* Who gave what, under the row */
+ion-content.chat-content p.chat-reactors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: var(--space-1) var(--space-3) 0;
+  font-size: var(--fs-meta);
+  line-height: 1.25rem;
+  color: var(--text-3);
+}
+
+.chat-actions--mine p.chat-reactors {
+  justify-content: flex-end;
+}
+
+/* Above the box: the message being answered, until the answer is sent or
+   the reply is dropped */
+.chat-replying {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.chat-replying-icon {
+  flex: none;
+  font-size: 1.25rem;
+  color: var(--accent);
+}
+
+.chat-replying-what {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--accent);
+}
+
+.chat-replying-to {
+  font-size: var(--fs-meta);
+  line-height: 1rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.chat-replying-text {
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 ion-footer.chat-footer {

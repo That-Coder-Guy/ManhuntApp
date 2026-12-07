@@ -40,7 +40,7 @@ function LobbyFound({ lobbyId, lobby, onLeft })
     const {
         lobbyName, selfPlayer, players, phase, hostId, isHost, settings, game, seekerInfo, jam, avatars,
         clockOffset, connectionState, lastSyncTime, updateLocation, updatePlayer, setAvatar,
-        declareFound, foundNotice, startJam, jamNotice, chat, sendChat, hostActions, leaveLobby
+        declareFound, foundNotice, startJam, jamNotice, chat, sendChat, reactChat, hostActions, leaveLobby
     } = lobby;
 
     // Location is followed once it's allowed (in "Before you play", or the
@@ -393,7 +393,8 @@ function LobbyFound({ lobbyId, lobby, onLeft })
                 selfId={selfPlayer?.player_id}
                 // In a side's own chat everyone is on the one side
                 showRoles={phase === PHASE.PLAYING && chatTab === 'all'}
-                sendChat={(text, image) => sendChat(text, image, chatTab === 'side' ? side : EVERYONE)}
+                sendChat={(text, image, replyTo) => sendChat(text, image, chatTab === 'side' ? side : EVERYONE, replyTo)}
+                reactChat={reactChat}
             />
 
             <PlayerTableModal

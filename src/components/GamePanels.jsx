@@ -229,10 +229,10 @@ export function GameOverCard({ game, players = [] })
 {
     const played = game?.ended_at && game?.head_start_ends_at ? Math.max(0, game.ended_at - game.head_start_ends_at) : 0;
     const found = game?.found ?? [];
-    const nameOf = (id) => {
-        const player = players.find((p) => p.player_id === id);
-        return player ? playerName(player) : 'A player who left';
-    };
+    // Their name now, while they're in the lobby. Someone who has left keeps
+    // their place and their time, under the name they left with (which the
+    // server puts on the find: this phone can no longer look it up)
+    const nameOf = (one) => playerName(players.find((p) => p.player_id === one.player_id) ?? one);
     return (
         <IonCard className="game-over-card" data-testid="game-over">
             <IonCardHeader>
@@ -245,11 +245,11 @@ export function GameOverCard({ game, players = [] })
                     <>
                         <h3 className="found-list-title">Found</h3>
                         <ol className="found-list" data-testid="found-list">
-                            {found.map(({ player_id: id, at }) => (
-                                <li key={id}>
-                                    <span className="found-list-name">{nameOf(id)}</span>
+                            {found.map((one) => (
+                                <li key={one.player_id}>
+                                    <span className="found-list-name">{nameOf(one)}</span>
                                     {/* When, on the game clock (from the seekers' release) */}
-                                    <span className="found-list-time">{formatClock(Math.max(0, at - game.head_start_ends_at))}</span>
+                                    <span className="found-list-time">{formatClock(Math.max(0, one.at - game.head_start_ends_at))}</span>
                                 </li>
                             ))}
                         </ol>

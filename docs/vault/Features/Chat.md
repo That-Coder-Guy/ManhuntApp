@@ -3,7 +3,7 @@ tags: [manhunt, feature]
 ---
 # Chat
 
-One conversation for everyone in a lobby: seekers and hiders alike, before, during and after a game. Added 2026-11-21: the owner asked for "a global chat feature". Since 2026-11-22 each side also has a chat of its own: see "A chat for each side" below.
+One conversation for everyone in a lobby: seekers and hiders alike, before, during and after a game. Added 2026-11-21: the owner asked for "a global chat feature". Since 2026-11-22 each side also has a chat of its own: see "A chat for each side" below. Since 2026-12-06 a message can be reacted to with an emoji and replied to: see "Reactions and replies".
 
 ## How it works
 - **A chat button** (speech bubble) leads the lobby's toolbar. It carries a count of messages from other players since this player last had the chat open ("9+" past nine).
@@ -49,12 +49,32 @@ The owner asked to "send images in the chat", for others to "click on these imag
 - **Full screen.** Tapping a picture opens it in a second sheet that covers the screen, all of it showing (`object-fit: contain`) on black; tapping it again, or **Close**, goes back. It is the page's own full screen, not the browser's: iPhones don't allow that for pictures. No pinch-zoom or saving.
 - The server's socket limit (`maxHttpBufferSize`, 100 kB) is why 72 KB is the ceiling; a picture gets 30 seconds to be acknowledged, where everything else gets 8.
 
+## Reactions and replies (2026-12-06)
+The owner asked to "add emoji chat reactions" and "a chat reply feature".
+
+- **The row.** Tapping a message, or the small face beside it, opens a row under it: six emoji and **Reply**. A tap anywhere else closes it. The face is a real button (the tap on the message is only a shortcut), and sits outside the message, on the side away from the screen's edge, so no message is wider or narrower for it; a message is never so wide that it has no room (`max-width: min(85%, 100% - 2.75rem)`).
+- **Reactions.** The emoji are a set list: 👍 ❤️ 😂 😮 😢 👀 (`CHAT_REACTIONS`, the same in `server/game.js` and `src/utils/chat.js`). A reaction shows under the message's words as a chip with how many gave it, the player's own outlined. **Each player has one per message**: another replaces it, and picking the same again (in the row, or by tapping the chip) takes it back. Tapping someone else's chip gives the same one. The open row says who gave what ("👍 You and Hank").
+  - Why a set list and not any emoji: nothing a phone sends is ever put on a message but one of six strings the server already has, and there is no picker to build. Why one each: a message can never carry more reactions than the lobby has players.
+  - Chips never widen a message: they wrap inside it (`width: 0; min-width: 100%`, as the picture of a wordless message does), two to a row in the narrowest one.
+  - A reaction is not a message: it doesn't count as unread and moves nothing.
+- **Replies.** **Reply** puts the message above the box ("Replying to Hank", and a line of it) until the answer is sent or the reply is dropped with the cross. The answer carries a quote: who, and one line of what ("Picture" for a picture with no words). Tapping the quote scrolls to the message and outlines it for a moment.
+- **On the server.**
+  - `chat-react` `{ message_id, emoji }`, `emoji` one of the six or `null` to take the player's off. The message gets `reactions: { emoji: [player_id, …] }` (in the list's order; no entry when nobody has given one), and `chat-reaction` `{ id, reactions }` goes to every phone that was given the message. Twelve in five seconds from one player, then `too_fast`.
+  - `chat-send` takes `reply_to`, a message's id, and the message keeps just that number. **The quote is made on each phone from its own copy of the message**, never sent with the reply.
+- **Nothing crosses between the chats.**
+  - A reply must name a message **in the same chat** that the sender was given, or it is refused: a hider can't quote the hiders' chat to everyone.
+  - A reaction to a side's message is told only to the phones `seesChatMessage` allows, like the message itself. Reacting to a message one was never given gets the same answer (`not_found`) as one that doesn't exist, so the other side's messages can't be felt for by number.
+  - Because the quote is built on the phone, a player without the original sees only "In reply to an earlier message": a hider who is caught gets no quote of what the seekers said before, even when a seeker replies to it afterwards. (Sending the quoted words with the reply would have leaked exactly that.) The same line shows when the original has dropped off the lobby's 200.
+  - Changing chat, or sides, drops a reply being written and closes the row.
+- A reaction stays when the player who gave it leaves the lobby; the row then says "someone who left".
+- Not done: no picking any emoji, no reacting twice to one message, no notification that your message was reacted to or answered.
+
 ## The unread count
 The id of the last message seen is kept per lobby in `localStorage` (`manhunt.chatRead.<lobby>`), so a reload doesn't mark everything unread again. A player's own messages never count.
 
 ## Not done
 - No notification, sound or buzz for a new message: only the count on the button. A phone in a pocket won't know.
 - No push to a locked phone, no muting, no deleting, no reporting. The host can still remove a player from the lobby.
-- Untested on real phones (the keyboard over the box in particular, and choosing a picture from the camera or library in the browser and in both native apps); checked by `tests/chat.test.js`, six tests in `tests/server.test.js`, and `tests/e2e/suites/chat.mjs` and `team-chat.mjs`.
+- Untested on real phones (the keyboard over the box in particular, and choosing a picture from the camera or library in the browser and in both native apps); checked by `tests/chat.test.js`, eight tests in `tests/server.test.js`, and `tests/e2e/suites/chat.mjs`, `team-chat.mjs` and `chat-reactions.mjs`.
 
-Code: `ChatModal.jsx`, `src/utils/chat.js`, `src/utils/chatImage.js`, the `chat-send` handler and the `chat-image` route in `server/server.js`, `useLobbySocket.js` (`chat`, `sendChat`).
+Code: `ChatModal.jsx`, `src/utils/chat.js`, `src/utils/chatImage.js`, the `chat-send` handler and the `chat-image` route in `server/server.js`, the `chat-react` handler beside it, `useLobbySocket.js` (`chat`, `sendChat`, `reactChat`).

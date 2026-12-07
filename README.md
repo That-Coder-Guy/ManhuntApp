@@ -117,7 +117,7 @@ real app, captured at phone size (390 × 844) from a scripted game.
     <td valign="top">
       <b>Built for patchy signal.</b> When the connection drops, the game keeps showing the last known positions with their age, reconnects on its own and resumes the same player. Nobody is kicked out by a dead zone.
       <br><br>
-      <b>Game over.</b> The round ends when every hider is found, time runs out, or the host ends it. Everyone sees the result, and who was found when, until the host takes the group back to the lobby; only the host has that button. Back in the lobby nobody is on a side, and the next game picks new seekers.
+      <b>Game over.</b> The round ends when every hider is found, time runs out, or the host ends it. Everyone sees the result, and who was found when, until the host takes the group back to the lobby; only the host has that button. Someone who leaves keeps their name and time on it. Back in the lobby nobody is on a side, and the next game picks new seekers.
     </td>
   </tr>
 </table>
@@ -212,7 +212,9 @@ each phone's location and compass and keeps their saved data apart.
     to 280 characters, a picture (`image: { data, width, height }`, a JPEG
     or WebP of at most 72 KB as bytes), or both. `channel` says who it's
     for: `all` (the default), or the sender's own side, `seekers` or
-    `hiders`.
+    `hiders`. `reply_to` names the message it answers (one in the same
+    chat). `chat-react` puts one of six emoji on a message, or takes the
+    player's off (`emoji: null`): one each per message.
     `push-subscribe` hands the server the phone's Web Push subscription (or
     `null`), and `set-visibility` says whether the app is on screen; the
     server pushes "found" notices only to players who aren't looking.
@@ -235,6 +237,8 @@ each phone's location and compass and keeps their saved data apart.
     sent again, without the rest, whenever a player changes sides. A message
     with a picture carries only its ID, type and size; the picture is
     fetched from `GET /manhunt-api/chat-image/<lobby>/<id>` when it's shown.
+    `chat-reaction` (`{ id, reactions }`) goes to every phone that was
+    given the message whenever its reactions change.
 - A player who disconnects is marked offline (not deleted) and kept for
   **5 minutes** before removal. After that, their token is rejected and the
   client offers the rejoin flow.
@@ -566,7 +570,10 @@ name and a small profile picture; the host sets the rules and starts.
   carry a picture: the phone shrinks it to at most 1280 pixels and about
   60 KB before sending (WebP where the browser can make one, else JPEG),
   and tapping one in the conversation opens it full screen. A lobby keeps
-  its newest 40 pictures.
+  its newest 40 pictures. Tapping a message opens a row to **react** to it
+  with one of six emoji (one per player per message) or to **reply**: the
+  answer quotes the message, and tapping the quote leads back to it. A
+  reply or a reaction never leaves the chat its message is in.
 - **Steady hider positions**: GPS indoors scatters tens of metres. A
   hider's phone weighs each fix by the accuracy it reports
   (`src/utils/positionFilter.js`): with poor fixes it averages over many (a

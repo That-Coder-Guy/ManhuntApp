@@ -1,6 +1,6 @@
 // Found flow end to end: host sets the range, hiders declare themselves found,
 // the last find ends the game for everyone, and only the host can go back
-import { SHOT, createLobby, join, startGame } from '../lib/helpers.mjs';
+import { BASE, SHOT, createLobby, join, startGame } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -79,13 +79,31 @@ check(await near.page.locator('[data-phase="ended"]').count() === 1, 'the result
 await shot(host.page, 'game-over-host');
 await shot(near.page, 'game-over-guest');
 
+// --- Someone who leaves now keeps their place in the results ---
+const listOn = (page) => page.locator('[data-testid="found-list"] li').evaluateAll((items) => items.map((li) => [li.querySelector('.found-list-name').innerText, li.querySelector('.found-list-time').innerText]));
+const whole = await listOn(host.page);
+await far.page.locator('[data-testid="menu-btn"]').click();
+await far.page.waitForSelector('ion-popover.lobby-menu [data-testid="leave-btn"]');
+await far.page.waitForTimeout(400);
+await far.page.locator('[data-testid="leave-btn"]').click();
+await far.page.waitForSelector('ion-alert.leave-alert button');
+await far.page.waitForTimeout(300);
+await far.page.locator('ion-alert.leave-alert button', { hasText: /^Leave$/ }).click();
+check(await waitFor(far.page, (home) => window.location.href === home, `${BASE}/`), 'Priya leaves from the results screen', far.page.url());
+await host.page.waitForTimeout(1500); // the state after she has gone
+check(whole.length === 2 && whole[1][0] === 'Priya' && JSON.stringify(await listOn(host.page)) === JSON.stringify(whole), 'the host still sees her name and time, as they were', `${JSON.stringify(whole)} → ${JSON.stringify(await listOn(host.page))}`);
+check(JSON.stringify(await listOn(near.page)) === JSON.stringify(whole), 'and so does the other player', JSON.stringify(await listOn(near.page)));
+check(await host.page.locator('[data-phase="ended"]').count() === 1 && (await text(host.page, '[data-testid="game-over-result"]')) === 'Everyone was found. The seekers win.', 'with the result unchanged');
+await shot(host.page, 'game-over-after-leave');
+
 // --- The host brings everyone back; the sides are cleared ---
 await host.page.locator('[data-testid="reset-game"]').click();
-for (const [who, p] of [['host', host.page], ['Maya', near.page], ['Priya', far.page]]) {
+for (const [who, p] of [['host', host.page], ['Maya', near.page]]) {
   check(await waitFor(p, () => document.querySelector('[data-phase="lobby"]')), `${who} is back in the pregame lobby`);
 }
 // Nobody is on a side between games: the next one picks its seekers afresh
 const listed = await text(near.page, '[data-testid="lobby-players"]');
+check(/Maya|You/.test(listed) && /Hank/.test(listed) && !/Priya/.test(listed), 'without Priya, who really had left', listed.replace(/\s+/g, ' '));
 check(!/Seeker|Hider/.test(listed), 'back in the lobby nobody is on a side', listed.replace(/\s+/g, ' '));
 check(await host.page.locator('[data-testid="role-seeker"], [data-testid="role-hider"]').count() === 0, 'and there is no side to pick');
 check(/1 seeker will be picked at random/.test(await text(host.page, '[data-testid="start-hint"]')), 'the host is told a seeker will be picked', await text(host.page, '[data-testid="start-hint"]'));

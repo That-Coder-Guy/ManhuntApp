@@ -40,6 +40,9 @@ const LIMITS = Object.freeze({
     // No more than this many pictures from one player in this long
     chatImageBurst: 4,
     chatImageBurstMs: 30_000,
+    // No more than this many reactions from one player in this long
+    chatReactBurst: 12,
+    chatReactBurstMs: 5000,
 });
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -488,6 +491,29 @@ function seesChatMessage(message, player)
     return channel === chatSide(player) && message.id >= (player.side_from ?? 0);
 }
 
+// What a message can be answered with at a tap. A set list, in the order
+// they're offered and shown: nothing a phone sends is ever put on a message
+// but one of these
+const CHAT_REACTIONS = Object.freeze(['👍', '❤️', '😂', '😮', '😢', '👀']);
+
+/**
+ * A message's reactions with one player's changed: to `emoji`, or taken off
+ * (null). `reactions` is { emoji: [player_id, …] }, the players in the order
+ * they reacted; a player has at most one on a message, so a new one replaces
+ * the old. Returns a new object, in the list's order, with no empty entries.
+ */
+function withReaction(reactions, playerId, emoji)
+{
+    const next = {};
+    for (const each of CHAT_REACTIONS)
+    {
+        const players = (Array.isArray(reactions?.[each]) ? reactions[each] : []).filter((id) => id !== playerId);
+        if (each === emoji) players.push(playerId);
+        if (players.length) next[each] = players;
+    }
+    return next;
+}
+
 /** What kind of picture these bytes are, by how they begin: only the two the app sends */
 function chatImageType(bytes)
 {
@@ -528,5 +554,5 @@ module.exports = {
     isOutOfBounds, isValidAvatar, distanceMeters,
     nearestSeeker, seekerInfoFor, jamStatus, isJamming,
     BLUR, FIX_HISTORY_MS, hiderSpeed, nextBlurShare, blurredPosition, cleanChatText, cleanChatImage,
-    CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage
+    CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage, CHAT_REACTIONS, withReaction
 };
