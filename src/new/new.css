@@ -1789,8 +1789,40 @@ ion-footer.nd-dock::before {
   --inner-padding-end: 0;
 }
 
+/* A game setting is two columns: what it is and what that means on the left,
+   and on the right only what there is to press, beside the middle of them */
+:root.design-new .setting {
+  /* (a long value in large text goes over two lines, not into the words) */
+  grid-template-columns: minmax(0, 1fr) fit-content(38%);
+  grid-template-rows: auto auto;
+  gap: 0.125rem var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+:root.design-new .setting > ion-select::part(container),
+:root.design-new .setting > ion-select::part(text) {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  text-align: end;
+}
+
+:root.design-new .setting-name {
+  align-self: end;
+  padding: 0;
+}
+
 :root.design-new .setting-help {
-  padding-inline: 0;
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
+  margin: 0;
+  padding: 0;
+}
+
+:root.design-new .setting > :is(ion-select, ion-toggle) {
+  grid-column: 2;
+  grid-row: 1 / 3;
 }
 
 :root.design-new .settings-section {
@@ -1802,9 +1834,48 @@ ion-footer.nd-dock::before {
   margin-block: 0;
 }
 
+/* A part of the game settings starts with a band from edge to edge, darker
+   than the sheet, in the colour of the side it is about: another kind of
+   thing than the settings under it, not a slightly larger one */
+:root.design-new ion-content.settings-content {
+  --padding-top: 0px;
+}
+
+:root.design-new .settings-group + .settings-group {
+  margin-top: var(--space-4);
+}
+
+:root.design-new .settings-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  margin: 0 calc(-1 * var(--edge-padding-right)) 0 calc(-1 * var(--edge-padding-left));
+  padding: var(--space-3) var(--edge-padding-right) var(--space-3) var(--edge-padding-left);
+  background: var(--ink-1);
+}
+
 :root.design-new .settings-group-title {
   font-size: var(--fs-title);
   line-height: 1.75rem;
+}
+
+:root.design-new [data-testid="settings-seekers"] .settings-group-title {
+  color: var(--seek);
+}
+
+:root.design-new [data-testid="settings-hiders"] .settings-group-title {
+  color: var(--hide);
+}
+
+:root.design-new .settings-group-about {
+  margin: 0;
+}
+
+:root.design-new .settings-locked {
+  margin: 0;
+  padding: 0 0 var(--space-3);
+  border: 0;
 }
 
 /* (off, a switch is still a switch: its track shows on any ground) */

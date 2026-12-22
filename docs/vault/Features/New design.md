@@ -21,6 +21,7 @@ There are no cards; space, size and thin lines separate things. One button at a 
 - **On the hider's map**, the line under it says how near the nearest seeker is (if the host lets hiders know), or that one is within the alert distance.
 - **Players** is in the menu during a game, not a button of its own.
 - **Sheets** come up from the bottom and leave the clock in sight.
+- **Game settings** (changed 2026-12-22, the day it went out). The owner found the parts' names too like the settings' own, and didn't want a setting's sentence running on under its control. Each part now starts with a darker band from edge to edge, its name in its side's colour (Global off-white). A setting is two columns: name and sentence on the left, only the value or the switch on the right.
 
 ## Motion
 - Tapping a hider moves their distance, name and face from the list to the dial, and on to the map: the same things in new places. The old view fades out over the new one.

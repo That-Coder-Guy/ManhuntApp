@@ -3450,48 +3450,40 @@ ion-modal ion-list.game-settings-list.list-inset.list-inset {
   margin-bottom: 0;
 }
 
-/* A setting: the control's row, then a sentence on what the choice means */
+/* A setting: its name and its control in a row, then a sentence on what the
+   choice means. A row too narrow for a name and its value (a small phone,
+   large text) wraps the name onto a second line. The value is never cut
+   short: it is the one thing in the row that changes */
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--control-height), auto) auto;
+  align-items: center;
+  column-gap: var(--space-1);
+  padding: 0 var(--space-4);
+}
+
 .setting + .setting {
   border-top: var(--hairline);
 }
 
-ion-list.game-settings-list ion-select::part(label),
-ion-list.game-settings-list ion-toggle::part(label) {
+.setting-name {
+  padding: var(--space-2) 0;
+  font-size: var(--fs-body);
+  line-height: 1.375rem;
   font-weight: 500;
   color: var(--text-1);
 }
 
-/* A row too narrow for a name and its value (a small phone, large text)
-   wraps the name onto a second line. The value is never cut short: it is
-   the one thing in the row that changes. Ionic does it the other way round */
-ion-list.game-settings-list ion-select::part(label) {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: none;
+.setting > ion-select {
+  width: auto;
 }
 
-ion-list.game-settings-list .setting-name {
-  padding: var(--space-2) 0;
-  white-space: normal;
-  overflow: visible;
-  line-height: 1.375rem;
-}
-
-ion-list.game-settings-list ion-select::part(inner),
 ion-list.game-settings-list ion-select::part(container),
 ion-list.game-settings-list ion-select::part(text) {
   flex: 0 0 auto;
   width: auto;
   overflow: visible;
-}
-
-ion-list.game-settings-list ion-toggle::part(label) {
-  white-space: normal;
-}
-
-ion-list.game-settings-list ion-toggle {
-  width: 100%;
-  font-size: var(--fs-body);
 }
 
 /* Locked (everyone but the host, and the host once the game is on) is for
@@ -3511,8 +3503,9 @@ ion-list.game-settings-list ion-toggle.toggle-disabled::part(track) {
 }
 
 .setting-help {
+  grid-column: 1 / -1;
   margin: calc(-1 * var(--space-1)) 0 0;
-  padding: 0 var(--space-4) var(--space-3);
+  padding: 0 0 var(--space-3);
   font-size: var(--fs-caption);
   line-height: 1.25rem;
   color: var(--text-2);

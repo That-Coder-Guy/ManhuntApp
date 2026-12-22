@@ -40,7 +40,7 @@ For everyone but the host, and for the host once a game is on, a line at the top
 A row too narrow for its name and value **wraps the name** onto a second line and keeps the value whole. Ionic does the opposite (the value is cut to "W…" first), so the name is given as the select's label element (`.setting-name`), which can wrap, and the value's parts are told not to shrink. Checked at 320 px wide with the largest text size.
 
 ## Code and tests
-- `src/components/SettingsSheet.jsx`: `SECTIONS`, `Section`, `Setting`, `Choice`, and `followScroll` / `goTo` for the bar. `src/index.css`: "Game settings: three parts".
+- `src/components/SettingsSheet.jsx`: `SECTIONS`, `Section`, `Setting` (its name, control and sentence are laid out by each design: under each other in the classic one, in two columns in the [[New design]]), and `followScroll` / `goTo` for the bar. `src/index.css`: "Game settings: three parts".
 - `tests/e2e/suites/settings-sections.mjs`: the three parts and what is in each, a sentence under every setting, the bar (tap, scroll by hand, staying put), sentences that follow the choice, a tap on a sentence, the map's place, and the guest's read-only sheet. The settings each have their own suite as before ([[Testing]]).
 - Each sentence has a test ID ending `-note` (`time-limit-note`, `seeker-alert-note`, …); the parts are `settings-global`, `settings-seekers`, `settings-hiders`, and the bar's buttons `settings-jump-<part>`.
 

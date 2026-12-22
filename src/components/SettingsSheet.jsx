@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
     IonModal, IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonContent,
-    IonList, IonItem, IonLabel, IonToggle, IonSelect, IonSelectOption, IonToast, IonSegment, IonSegmentButton
+    IonList, IonLabel, IonToggle, IonSelect, IonSelectOption, IonToast, IonSegment, IonSegmentButton
 } from '@ionic/react';
 import PlayAreaMap from './PlayAreaMap';
 import {
@@ -45,8 +45,10 @@ function Section({ section, onRef, children, after })
 {
     return (
         <section className="settings-group" data-testid={`settings-${section.id}`} ref={onRef} aria-labelledby={`settings-${section.id}-title`}>
-            <h3 className="settings-group-title" id={`settings-${section.id}-title`}>{section.title}</h3>
-            <p className="settings-group-about">{section.about}</p>
+            <div className="settings-group-head">
+                <h3 className="settings-group-title" id={`settings-${section.id}-title`}>{section.title}</h3>
+                <p className="settings-group-about">{section.about}</p>
+            </div>
             <IonList inset className="settings-list game-settings-list">{children}</IonList>
             {after}
         </section>
@@ -54,34 +56,26 @@ function Section({ section, onRef, children, after })
 }
 
 /**
- * A setting chosen from a list. Its name is given as the select's own label
- * element, not its `label` text: that one is cut short when the row is narrow
- * (a small phone, large text), and this one wraps onto a second line, leaving
- * the value whole (index.css, .setting-name)
+ * One setting: its name, its control, and what the choice means in a sentence.
+ * How they are laid out is each design's own (index.css, new.css): in the
+ * classic one the sentence runs under both, in the new one the name and the
+ * sentence share a column and the control has the other to itself
  */
-function Choice({ label, children, ...props })
+function Setting({ label, help, helpTestId, children })
 {
-    return (
-        <IonSelect {...props}>
-            <span slot="label" className="setting-name">{label}</span>
-            {children}
-        </IonSelect>
-    );
-}
-
-/** One setting: its control in a row and, under it, what the choice means in a sentence */
-function Setting({ help, helpTestId, children })
-{
-    // A tap on the sentence works the control, as a tap on its row does
-    const tapHelp = (e) =>
+    // A tap on the words works the control
+    const tapWords = (e) =>
     {
-        const control = e.currentTarget.parentElement.querySelector('ion-select, ion-toggle');
+        if (e.target.closest('ion-select, ion-toggle')) return;
+        const control = e.currentTarget.querySelector('ion-select, ion-toggle');
         if (control && !control.disabled) control.click();
     };
     return (
-        <div className="setting">
-            <IonItem lines="none">{children}</IonItem>
-            <p className="setting-help" data-testid={helpTestId} onClick={tapHelp}>{help}</p>
+        <div className="setting" onClick={tapWords}>
+            {/* (the control says its name itself to a screen reader) */}
+            <span className="setting-name" aria-hidden="true">{label}</span>
+            {children}
+            <p className="setting-help" data-testid={helpTestId}>{help}</p>
         </div>
     );
 }
@@ -316,14 +310,15 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     )}
                 >
                     <Setting
+    label="Time limit"
                         helpTestId="time-limit-note"
                         help={draft?.time_limit_s
                             ? 'The clock starts when seeking begins. Hiders win if any remain when time runs out.'
                             : 'Play continues until every hider is found.'}
                     >
-                        <Choice
+                        <IonSelect
                             {...select}
-                            label="Time limit"
+                            aria-label="Time limit"
                             data-testid="time-limit"
                             value={(draft?.time_limit_s ?? 0) / 60}
                             onIonChange={(e) => setDraft((d) => ({ ...d, time_limit_s: e.detail.value * 60 }))}
@@ -331,17 +326,18 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             {TIME_LIMITS_MIN.map((m) => (
                                 <IonSelectOption key={m} value={m}>{formatDuration(m * 60, 'No limit')}</IonSelectOption>
                             ))}
-                        </Choice>
+                        </IonSelect>
                     </Setting>
                     <Setting
+                        label="Head start"
                         helpTestId="head-start-note"
                         help={draft?.head_start_s
                             ? 'Seekers wait this long before searching.'
                             : 'Seekers start immediately.'}
                     >
-                        <Choice
+                        <IonSelect
                             {...select}
-                            label="Head start"
+                            aria-label="Head start"
                             data-testid="head-start"
                             value={draft?.head_start_s ?? 0}
                             onIonChange={(e) => setDraft((d) => ({ ...d, head_start_s: e.detail.value }))}
@@ -349,15 +345,16 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             {HEAD_STARTS_S.map((s) => (
                                 <IonSelectOption key={s} value={s}>{formatDuration(s)}</IonSelectOption>
                             ))}
-                        </Choice>
+                        </IonSelect>
                     </Setting>
                     <Setting
+                        label="Tag range"
                         helpTestId="found-range-note"
                         help="Hiders must scan a seeker’s code within this range to be tagged."
                     >
-                        <Choice
+                        <IonSelect
                             {...select}
-                            label="Tag range"
+                            aria-label="Tag range"
                             data-testid="found-range"
                             value={foundRange}
                             onIonChange={(e) => setDraft((d) => ({ ...d, found_range_m: e.detail.value }))}
@@ -365,30 +362,29 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             {FOUND_RANGES_M.map((m) => (
                                 <IonSelectOption key={m} value={m}>{metres(m)}</IonSelectOption>
                             ))}
-                        </Choice>
+                        </IonSelect>
                     </Setting>
                     {/* Last in its card: the map it opens comes straight under it */}
-                    <Setting helpTestId="fence-note" help={playAreaHelp}>
+                    <Setting label="Limit the play area" helpTestId="fence-note" help={playAreaHelp}>
                         <IonToggle
-                            justify="space-between"
+                            aria-label="Limit the play area"
                             data-testid="fence-toggle"
                             checked={fenceOn}
                             disabled={!editable}
                             onIonChange={(e) => toggleFence(e.detail.checked)}
-                        >
-                            Limit the play area
-                        </IonToggle>
+                        />
                     </Setting>
                 </Section>
 
                 <Section section={seekerSection} onRef={sectionRef(seekerSection.id)}>
                     <Setting
+                        label="Number of seekers"
                         helpTestId="seeker-count-note"
                         help={`${seekers === 1 ? 'One player is' : `${seekers} players are`} picked at random. You need at least ${seekers + 1} players.`}
                     >
-                        <Choice
+                        <IonSelect
                             {...select}
-                            label="Number of seekers"
+                            aria-label="Number of seekers"
                             data-testid="seeker-count"
                             value={seekers}
                             onIonChange={(e) => setDraft((d) => ({ ...d, seeker_count: e.detail.value }))}
@@ -396,17 +392,18 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             {SEEKER_COUNTS.map((n) => (
                                 <IonSelectOption key={n} value={n}>{String(n)}</IonSelectOption>
                             ))}
-                        </Choice>
+                        </IonSelect>
                     </Setting>
                     <Setting
+                        label="Hider position"
                         helpTestId="hider-blur-note"
                         help={hiderBlur
                             ? 'Each circle shows a hider’s approximate location. Its radius stays fixed.'
                             : 'Seekers see each visible hider’s exact GPS position.'}
                     >
-                        <Choice
+                        <IonSelect
                             {...select}
-                            label="Hider position"
+                            aria-label="Hider position"
                             data-testid="hider-blur"
                             value={hiderBlur}
                             onIonChange={(e) => setDraft((d) => ({ ...d, hider_blur_m: e.detail.value }))}
@@ -414,15 +411,15 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             {HIDER_BLURS_M.map((m) => (
                                 <IonSelectOption key={m} value={m}>{m ? `${metres(m)} radius` : 'Exact'}</IonSelectOption>
                             ))}
-                        </Choice>
+                        </IonSelect>
                     </Setting>
                 </Section>
 
                 <Section section={hiderSection} onRef={sectionRef(hiderSection.id)}>
-                    <Setting helpTestId="seeker-info-note" help={SEEKER_INFO_NOTES[seekerInfo]}>
-                        <Choice
+                    <Setting label="Seeker info" helpTestId="seeker-info-note" help={SEEKER_INFO_NOTES[seekerInfo]}>
+                        <IonSelect
                             {...select}
-                            label="Seeker info"
+                            aria-label="Seeker info"
                             data-testid="seeker-info-mode"
                             value={seekerInfo}
                             onIonChange={(e) => setDraft((d) => ({ ...d, seeker_info: e.detail.value }))}
@@ -430,17 +427,18 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             {SEEKER_INFO_OPTIONS.map(({ value, label }) => (
                                 <IonSelectOption key={value} value={value}>{label}</IonSelectOption>
                             ))}
-                        </Choice>
+                        </IonSelect>
                     </Setting>
                     {/* Only asked where an alert is what hiders get */}
                     {seekerInfo === 'nearby' && (
                         <Setting
+                            label="Alert within"
                             helpTestId="seeker-alert-note"
                             help="Warns hiders when a seeker enters this range. Limited to the tag range."
                         >
-                            <Choice
+                            <IonSelect
                                 {...select}
-                                label="Alert within"
+                                aria-label="Alert within"
                                 data-testid="seeker-alert"
                                 // Never more than the found range: a longer one is shown, and saved, as the range
                                 value={alertM}
@@ -449,31 +447,30 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                                 {alertChoices.map((m) => (
                                     <IonSelectOption key={m} value={m}>{metres(m)}</IonSelectOption>
                                 ))}
-                            </Choice>
+                            </IonSelect>
                         </Setting>
                     )}
                     <Setting
+                        label="Hiders can jam"
                         helpTestId="jam-note"
                         help={jam.enabled
                             ? 'A jam removes the hider from seekers’ lists and maps.'
                             : 'Hiders can’t block tracking.'}
                     >
                         <IonToggle
-                            justify="space-between"
+                            aria-label="Hiders can jam"
                             data-testid="jam-toggle"
                             checked={jam.enabled}
                             disabled={!editable}
                             onIonChange={(e) => setDraft((d) => ({ ...d, jam_enabled: e.detail.checked }))}
-                        >
-                            Hiders can jam
-                        </IonToggle>
+                        />
                     </Setting>
                     {/* The two times only matter, and only show, while jamming is on */}
                     {jam.enabled && (
-                        <Setting helpTestId="jam-duration-note" help="How long each jam hides a hider.">
-                            <Choice
+                        <Setting label="Jam lasts" helpTestId="jam-duration-note" help="How long each jam hides a hider.">
+                            <IonSelect
                                 {...select}
-                                label="Jam lasts"
+                                aria-label="Jam lasts"
                                 data-testid="jam-duration"
                                 value={jam.duration_s}
                                 onIonChange={(e) => setDraft((d) => ({ ...d, jam_duration_s: e.detail.value }))}
@@ -481,17 +478,18 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                                 {JAM_DURATIONS_S.map((s) => (
                                     <IonSelectOption key={s} value={s}>{formatDuration(s)}</IonSelectOption>
                                 ))}
-                            </Choice>
+                            </IonSelect>
                         </Setting>
                     )}
                     {jam.enabled && (
                         <Setting
+                            label="Charge time"
                             helpTestId="jam-charge-note"
                             help="Charges when seeking starts and after each jam."
                         >
-                            <Choice
+                            <IonSelect
                                 {...select}
-                                label="Charge time"
+                                aria-label="Charge time"
                                 data-testid="jam-charge"
                                 value={jam.charge_s / 60}
                                 onIonChange={(e) => setDraft((d) => ({ ...d, jam_charge_s: e.detail.value * 60 }))}
@@ -499,7 +497,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                                 {JAM_CHARGES_MIN.map((m) => (
                                     <IonSelectOption key={m} value={m}>{formatDuration(m * 60)}</IonSelectOption>
                                 ))}
-                            </Choice>
+                            </IonSelect>
                         </Setting>
                     )}
                 </Section>

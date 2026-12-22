@@ -1,6 +1,6 @@
 // The game settings sheet: three parts (Global, Seekers, Hiders), a bar to go
 // between them, and a sentence under every setting
-import { SHOT, createLobby, join } from '../lib/helpers.mjs';
+import { NEW, SHOT, createLobby, join } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -49,6 +49,33 @@ check(all.every((p) => p.silent === 0), 'every setting has a sentence under it',
 const bar = await host.page.locator(sheet('settings-jump')).locator('ion-segment-button').allInnerTexts();
 check(JSON.stringify(bar.map((b) => b.trim())) === JSON.stringify(['Global', 'Seekers', 'Hiders']), 'the bar under the title names the same three', JSON.stringify(bar));
 await shot(host.page, 'parts-top');
+check(await host.page.locator(sheet('settings-sheet').replace('ion-modal.show-modal ', '')).getByRole('button', { name: /^Time limit/ }).count() === 1, 'a control says its setting\'s name to a screen reader');
+
+// --- The new design: two columns, and parts that don't look like settings ---
+if (NEW) {
+  // How far each sentence and name goes past the start of its control (0 or less: neither is under it)
+  const past = () => host.page.evaluate(() => Math.max(...[...document.querySelectorAll('ion-modal.show-modal .setting')].flatMap((one) => {
+    const control = one.querySelector('ion-select, ion-toggle').getBoundingClientRect().left;
+    return [...one.querySelectorAll('.setting-name, .setting-help')].map((words) => Math.round(words.getBoundingClientRect().right - control));
+  })));
+  const size = host.page.viewportSize();
+  for (const [width, rem] of [[390, ''], [320, ''], [320, '125%'], [844, '']]) {
+    await host.page.setViewportSize({ width, height: size.height });
+    await host.page.evaluate((r) => { document.documentElement.style.fontSize = r; }, rem);
+    await host.page.waitForTimeout(300);
+    check(await past() <= 0, `no setting's words go under its control (${width} px${rem && `, text at ${rem}`})`, `${await past()} px`);
+  }
+  await host.page.setViewportSize(size);
+  await host.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  await host.page.waitForTimeout(300);
+  const heads = await host.page.evaluate(() => {
+    const sheetWidth = document.querySelector('ion-modal.show-modal ion-content').getBoundingClientRect().width;
+    return [...document.querySelectorAll('ion-modal.show-modal .settings-group-head')].map((head) => ({
+      wide: Math.abs(head.getBoundingClientRect().width - sheetWidth) < 1, colour: getComputedStyle(head.firstElementChild).color
+    }));
+  });
+  check(heads.length === 3 && heads.every((h) => h.wide) && new Set(heads.map((h) => h.colour)).size === 3, 'each part starts with a band from edge to edge, in its own colour', JSON.stringify(heads));
+}
 
 // --- The bar goes to a part, and marks it ---
 let at = await place(host.page);
