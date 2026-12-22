@@ -75,7 +75,7 @@ function CompassArrow({ target, targetName, currentLocation, distance, onClick }
         <div className="compass-arrow-container">
             {status === COMPASS_STATUS.DENIED && (
                 <div className="compass-error-message compass-error-denied">
-                    Compass access is off. Tap the dial to ask again, or allow motion access in your browser settings.
+                    Tap the dial to retry or allow motion access in browser settings.
                 </div>
             )}
 
@@ -160,9 +160,9 @@ function CompassArrow({ target, targetName, currentLocation, distance, onClick }
 
             {/* Reserved slot, so the hints appearing never move the dial */}
             <div className="compass-calibration-hint">
-                {isLive && source !== 'webkit' && 'Needle off? Move your phone in a figure 8 to calibrate'}
+                {isLive && source !== 'webkit' && 'Needle off? Move your phone in a figure 8'}
                 {isFallback && (
-                    <span className="compass-cardinal-fallback">No compass on this phone, so north is up</span>
+                    <span className="compass-cardinal-fallback">Compass unavailable · north is up</span>
                 )}
             </div>
         </div>

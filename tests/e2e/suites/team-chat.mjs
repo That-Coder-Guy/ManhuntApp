@@ -1,5 +1,5 @@
 // Each side's own chat: the hiders' and the seekers', beside everyone's
-import { SHOT, createLobby, join, startGame, passGate } from '../lib/helpers.mjs';
+import { SHOT, createLobby, join, startGame, passGate, tag } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -59,7 +59,7 @@ check(await maya.page.locator(modal('[data-testid="chat-tab-all"]')).evaluate((b
 
 // --- The hiders' chat ---
 await tab(maya.page, 'side');
-check(/Only the hiders see/.test(await text(maya.page, modal('[data-testid="chat-empty"]'))), 'an empty side chat says who sees it', await text(maya.page, modal('[data-testid="chat-empty"]')));
+check(/Only hiders see/.test(await text(maya.page, modal('[data-testid="chat-empty"]'))), 'an empty side chat says who sees it', await text(maya.page, modal('[data-testid="chat-empty"]')));
 check(await maya.page.locator(modal('[data-testid="chat-input"] input')).getAttribute('placeholder') === 'Message the hiders', 'and the box says who it writes to');
 await say(maya.page, 'I am behind the library');
 check(await shows(maya.page, ['I am behind the library']), 'a hider writes to the hiders');
@@ -110,10 +110,8 @@ await closeChat(priya.page);
 // --- A hider who is caught: out of the hiders' chat, into the seekers' from now ---
 await maya.page.locator(modal('[data-testid="chat-input"] input')).fill('they are right behi');
 await closeChat(maya.page);
-await maya.page.locator('[data-testid="found-btn"]').click();
-await maya.page.waitForSelector('ion-alert.found-alert');
-await maya.page.waitForTimeout(400);
-await maya.page.locator('ion-alert.found-alert button:has-text("I’ve been found")').click();
+await closeChat(hank.page);
+await tag(maya.page, hank.page);
 check(await waitFor(maya.page, () => document.querySelector('[data-testid="game-role"]')?.innerText === 'Seeker'), 'Maya is found, and joins the seekers');
 await maya.page.waitForTimeout(600);
 await openChat(maya.page);
@@ -127,6 +125,8 @@ await openChat(priya.page);
 await tab(priya.page, 'side');
 await say(priya.page, 'They got Maya');
 check(await shows(priya.page, ['I am behind the library', 'Stay low', 'They got Maya']), 'the hiders\' chat goes on without her');
+await openChat(hank.page);
+await tab(hank.page, 'side');
 await say(hank.page, 'One left');
 check(await shows(maya.page, ['One left']), 'and she gets what the seekers say from now on');
 const mayaAfter = (await heard(maya.page)).slice((await heard(maya.page)).lastIndexOf('Stay low') + 1);

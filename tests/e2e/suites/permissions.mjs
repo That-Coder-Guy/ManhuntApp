@@ -15,7 +15,12 @@ const visible = (page, sel, timeout = 4000) => page.waitForSelector(sel, { state
 const tapLocked = (page, id) => page.locator(`[data-testid="toggle-${id}"]`).click({ force: true }).catch(() => {});
 // (the app keeps other alerts on the page, hidden until they're needed)
 const ALERT = 'ion-alert[data-testid="permission-turn-off"]';
-const alertSays = async (page) => (await visible(page, `${ALERT} .alert-button`, 3000)
+// (read once it can be seen: for its first frame, still see-through, it has the last one's words)
+const alertSeen = (page) => page.waitForFunction((sel) => {
+  const box = document.querySelector(`${sel} .alert-wrapper`);
+  return box?.getBoundingClientRect().height > 0 && getComputedStyle(box).opacity > 0.9;
+}, ALERT, { timeout: 3000 }).then(() => true, () => false);
+const alertSays = async (page) => (await alertSeen(page)
   ? { title: await text(page, `${ALERT} .alert-title`), message: await text(page, `${ALERT} .alert-message`), buttons: await page.locator(`${ALERT} .alert-button`).allInnerTexts() }
   : { title: '', message: '', buttons: [] });
 const answerAlert = async (page, button) => {
@@ -63,6 +68,8 @@ await ctx.addInitScript(() => { window.__pushName = 'maya'; });
 const maya = await ctx.newPage();
 await maya.goto(`${BASE}/lobby/${id}`);
 check(await visible(maya, '[data-testid="gate-continue"]', 8000), 'browser: "Before you play" on entering the lobby');
+check(/after the game, everyone in the lobby can replay your exact route/i.test(await text(maya, '[data-testid="row-location"]')),
+  'players see who can replay their route and when before granting location access');
 check(await maya.locator('[data-testid="toggle-location"]').count() === 1 && await maya.locator('[data-testid="toggle-notify"]').count() === 1,
   'with location and notifications');
 check(await maya.locator('[data-testid="toggle-wake"]').count() === 0, 'and no "Keep screen on": that is a setting, not a permission');
@@ -82,7 +89,7 @@ check(await maya.evaluate(async () => !!(await (await navigator.serviceWorker.re
 await tapLocked(maya, 'notify');
 {
   const said = await alertSays(maya);
-  check(/Turn notifications off in your phone’s settings/.test(said.title) && /browser’s settings/.test(said.message), 'tapping a switch that\'s on: a popup says only the settings can turn it off', JSON.stringify(said));
+  check(/Notifications access/.test(said.title) && /browser’s settings/.test(said.message), 'tapping a switch that\'s on: a popup says only the settings can turn it off', JSON.stringify(said));
   check(said.buttons.length === 1 && /OK/i.test(said.buttons[0]), 'in a browser, which can\'t open them, it only says so', JSON.stringify(said.buttons));
   await maya.screenshot({ path: `${SHOT}/perm-turn-off-browser.png` });
   await answerAlert(maya, 'OK');
@@ -93,7 +100,7 @@ check(await isOn(maya, 'notify') && await maya.locator('[data-testid="toggle-not
 await tapLocked(maya, 'location');
 {
   const said = await alertSays(maya);
-  check(/Turn location off in your phone’s settings/.test(said.title) && /can’t be joined without it/.test(said.message), 'the same for location, which says a game needs it', JSON.stringify(said));
+  check(/Location access/.test(said.title) && /Required to join a game/.test(said.message), 'the same for location, which says a game needs it', JSON.stringify(said));
   await answerAlert(maya, 'OK');
 }
 await maya.screenshot({ path: `${SHOT}/perm-gate-on.png` });
@@ -183,7 +190,7 @@ await ctx.close();
   await tapLocked(page, 'location');
   {
     const said = await alertSays(page);
-    check(/Turn location off in your phone’s settings/.test(said.title), 'tapping one that\'s on: the popup says only the phone\'s settings can turn it off', JSON.stringify(said));
+    check(/Location access/.test(said.title) && /settings for Manhunt/.test(said.message), 'tapping one that\'s on explains where to turn it off', JSON.stringify(said));
     await page.screenshot({ path: `${SHOT}/perm-settings-turn-off.png` });
     await answerAlert(page, 'OK');
   }
@@ -282,14 +289,21 @@ await ctx.close();
   const continueOff = () => page.locator('[data-testid="gate-continue"]').evaluate((b) => b.classList.contains('button-disabled'));
   check(await continueOff(), 'iPhone browser: location is allowed but Continue waits for the compass');
   const colour = () => page.locator('[data-testid="compass-status"]').evaluate((n) => getComputedStyle(n).color);
+  // (what the design's own grey and red come out as)
+  const token = (name) => page.evaluate((v) => {
+    const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: `color: var(${v})` }));
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
   // While the phone's own question is up: "Asking…", in grey
   await page.evaluate(() => { window.__compassAnswer = 'wait'; });
   await page.locator('[data-testid="toggle-compass"]').click();
   await page.waitForTimeout(300);
-  check(await text(page, '[data-testid="compass-status"]') === 'Asking…' && await colour() === 'rgb(137, 144, 162)', 'asking: "Asking…" in grey, nothing more', `${await text(page, '[data-testid="compass-status"]')} ${await colour()}`);
+  check(await text(page, '[data-testid="compass-status"]') === 'Asking…' && await colour() === await token('--text-3'), 'asking: "Asking…" in grey, nothing more', `${await text(page, '[data-testid="compass-status"]')} ${await colour()}`);
   await page.evaluate(() => window.__answerCompass('denied'));
   await page.waitForTimeout(400);
-  check(await text(page, '[data-testid="compass-status"]') === 'Blocked' && await colour() === 'rgb(235, 101, 106)' && await continueOff(),
+  check(await text(page, '[data-testid="compass-status"]') === 'Blocked' && await colour() === await token('--negative') && await continueOff(),
     'refused: just "Blocked", in red, and it still blocks', `${await text(page, '[data-testid="compass-status"]')} ${await colour()}`);
   await page.screenshot({ path: `${SHOT}/perm-blocked.png` });
   await page.evaluate(() => { window.__compassAnswer = 'denied'; });
@@ -364,7 +378,7 @@ await ctx.close();
   await on.waitForFunction(() => document.querySelector('[data-testid="toggle-notify"]').checked, null, { timeout: 5000 }).catch(() => {});
   await tapLocked(on, 'notify');
   let said = await alertSays(on);
-  check(/Turn notifications off in your phone’s settings/.test(said.title) && /only your phone’s settings can/.test(said.message),
+  check(/Notifications access/.test(said.title) && /Turn off notifications in your phone’s settings/.test(said.message),
     'native app: tapping a switch that\'s on says only the phone\'s settings can turn it off', JSON.stringify(said));
   check(said.buttons.length === 2 && /Not now/i.test(said.buttons[0]) && /Open settings/i.test(said.buttons[1]), 'and offers to open them', JSON.stringify(said.buttons));
   await on.waitForTimeout(400);

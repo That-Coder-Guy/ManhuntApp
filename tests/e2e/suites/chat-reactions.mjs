@@ -1,5 +1,5 @@
 // Reacting to a chat message with an emoji, and replying to one
-import { SHOT, createLobby, join, startGame, passGate, fakePhoto } from '../lib/helpers.mjs';
+import { SHOT, createLobby, join, startGame, passGate, fakePhoto, tag } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -116,7 +116,7 @@ await give(maya.page, 'Ready when you are', '👍');
 check(await rowOpen(maya.page, false), 'picking an emoji closes the row');
 check(await chips(maya.page, 'Ready when you are', '👍1*'), 'and puts it on the message, marked as your own', (await one(maya.page, 'Ready when you are'))?.chips);
 check(await chips(hank.page, 'Ready when you are', '👍1'), 'the other players see it straight away', (await one(hank.page, 'Ready when you are'))?.chips);
-check(await chip(hank.page, 'Ready when you are', '👍').getAttribute('aria-label') === '👍 from Maya. Give it too', 'and can tell who gave it', await chip(hank.page, 'Ready when you are', '👍').getAttribute('aria-label'));
+check(await chip(hank.page, 'Ready when you are', '👍').getAttribute('aria-label') === '👍 from Maya. Add this reaction', 'and can tell who gave it', await chip(hank.page, 'Ready when you are', '👍').getAttribute('aria-label'));
 check(await hank.page.locator('[data-testid="chat-unread"]').count() === 0 && await priya.page.locator('[data-testid="chat-unread"]').evaluate((b) => b.innerText) === '1', 'a reaction is not counted as a new message');
 
 // Tapping the chip gives the same one (to your own message, here)
@@ -167,7 +167,8 @@ await priya.page.locator(modal('[data-testid="chat-reply"]')).click();
 check(await waitFor(priya.page, () => !!document.querySelector('ion-modal.show-modal [data-testid="chat-replying"]')) && await rowOpen(priya.page, false), 'Reply puts the message above the box');
 check((await text(priya.page, modal('.chat-replying-to'))) === 'Replying to Hank' && (await text(priya.page, modal('.chat-replying-text'))) === 'Ready when you are', 'saying who and what is being answered', await text(priya.page, modal('[data-testid="chat-replying"]')));
 check(await waitFor(priya.page, () => !!document.activeElement?.closest('[data-testid="chat-input"]')), 'with the box ready to write in');
-check(await priya.page.locator(modal('[data-testid="chat-input"] input')).getAttribute('placeholder') === 'Write your reply', 'and asking for the reply');
+// (Ionic puts the new placeholder on the box itself a moment after the app does)
+check(await waitFor(priya.page, () => document.querySelector('ion-modal.show-modal [data-testid="chat-input"] input')?.placeholder === 'Reply…'), 'and asking for the reply');
 await priya.page.waitForTimeout(300);
 await priya.page.screenshot({ path: `${SHOT}/chat-replying.png` });
 await priya.page.locator(modal('[data-testid="chat-replying-cancel"]')).click();
@@ -244,12 +245,12 @@ await tab(hank.page, 'side');
 await say(hank.page, 'She is near the library');
 await says(hank.page, 'She is near the library');
 await closeChat(maya.page);
-await maya.page.locator('[data-testid="found-btn"]').click();
-await maya.page.waitForSelector('ion-alert.found-alert');
-await maya.page.waitForTimeout(400);
-await maya.page.locator('ion-alert.found-alert button:has-text("I’ve been found")').click();
+await closeChat(hank.page);
+await tag(maya.page, hank.page);
 check(await waitFor(maya.page, () => document.querySelector('[data-testid="game-role"]')?.innerText === 'Seeker'), 'Maya is found, and joins the seekers');
 await maya.page.waitForTimeout(600);
+await openChat(hank.page);
+await tab(hank.page, 'side');
 await openRow(hank.page, 'She is near the library');
 await hank.page.locator(modal('[data-testid="chat-reply"]')).click();
 await replying(hank.page).waitFor();
@@ -258,7 +259,7 @@ await openChat(maya.page);
 await tab(maya.page, 'side');
 check(await says(maya.page, 'Got her'), 'she gets what the seekers say from now on');
 const blind = await one(maya.page, 'Got her');
-check(JSON.stringify(blind.quote) === '[null,"In reply to an earlier message"]', 'a reply to something from before her time quotes none of it', JSON.stringify(blind.quote));
+check(JSON.stringify(blind.quote) === '[null,"Original message unavailable"]', 'a reply to something from before her time quotes none of it', JSON.stringify(blind.quote));
 check(await bubble(maya.page, 'Got her').locator('button[data-testid="chat-quote"]').count() === 0 && !(await shown(maya.page)).some((m) => /near the library/.test(m.text)), 'and leads nowhere');
 check(JSON.stringify((await one(hank.page, 'Got her')).quote) === '["You","She is near the library"]', 'while the seeker who was there sees the quote');
 await maya.page.screenshot({ path: `${SHOT}/chat-reply-earlier.png` });

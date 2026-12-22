@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
     IonModal, IonHeader, IonToolbar, IonTitle, IonButtons, IonButton,
     IonContent, IonItem, IonLabel, IonNote
 } from '@ionic/react';
-import QRCode from 'qrcode';
+import QrCode from './QrCode';
 
 /**
  * Invite sheet: QR code + copy-link + native share so friends can join a lobby
@@ -15,23 +15,10 @@ function ShareModal({ lobbyId, isOpen, onClose })
         ? `${window.location.origin}/lobby/${encodeURIComponent(lobbyId)}`
         : '';
 
-    const [qrDataUrl, setQrDataUrl] = useState(null);
     const [copied, setCopied] = useState(false);
     const [idCopied, setIdCopied] = useState(false);
 
     const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-
-    // Render the QR to a data URL (offline, no network) whenever the URL changes
-    useEffect(() => {
-        let cancelled = false;
-        if (!isOpen || !joinUrl) return undefined;
-
-        QRCode.toDataURL(joinUrl, { width: 240, margin: 1, color: { dark: '#1a1a1a', light: '#ffffff' } })
-            .then((url) => { if (!cancelled) setQrDataUrl(url); })
-            .catch((error) => { console.error('Failed to render QR code:', error); });
-
-        return () => { cancelled = true; };
-    }, [isOpen, joinUrl]);
 
     async function copyToClipboard(text, setFlag)
     {
@@ -48,8 +35,8 @@ function ShareModal({ lobbyId, isOpen, onClose })
     {
         try {
             await navigator.share({
-                title: 'Join my Manhunt lobby',
-                text: 'Tap to join my Manhunt game:',
+                title: 'Manhunt invite',
+                text: 'Join my Manhunt game',
                 url: joinUrl
             });
         } catch (error) {
@@ -72,14 +59,10 @@ function ShareModal({ lobbyId, isOpen, onClose })
             </IonHeader>
             <IonContent className="ion-padding">
                 <p className="share-lede">
-                    Friends scan the code or open the link to join
+                    Scan the code or open the link to join
                 </p>
 
-                <div className="share-qr">
-                    {qrDataUrl
-                        ? <img data-testid="share-qr-img" src={qrDataUrl} alt="QR code to join the lobby" />
-                        : <div className="share-qr-placeholder">Generating…</div>}
-                </div>
+                <QrCode text={joinUrl} alt="QR code to join the lobby" testId="share-qr-img" />
 
                 <div className="ion-margin-top">
                     {canShare && (

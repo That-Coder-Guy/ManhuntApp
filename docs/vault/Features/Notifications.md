@@ -8,7 +8,7 @@ Web Push, sent by the server through Apple's, Google's, Mozilla's or Microsoft's
 ## What's sent
 - **Someone was found**: "Maya was found · 1 hider left · Riverside Park", or "Everyone was found".
   - It goes to everyone with notifications on, except the found player and anyone looking at the app (phones report `set-visibility`).
-- **About to be removed**: a player away from the app (closed, or a locked phone that dropped the connection) is removed after 5 minutes. With about 2 minutes left they get "Still playing in Riverside Park? Open Manhunt within 2 minutes…".
+- **Away from the app** (closed, or a locked phone that dropped the connection) for about 3 minutes: "Still playing in Riverside Park?", once per absence. During a round it says the game is still going and their place is kept; between rounds, that they have 2 minutes before they're taken out of the lobby; and if everyone is away, that the lobby will close. See [[Coming back]].
   - It's sent once per absence, and it expires with the deadline.
 
 ## How it fits together

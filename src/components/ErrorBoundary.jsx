@@ -32,8 +32,7 @@ class ErrorBoundary extends Component
                     <div>
                         <h1>Something went wrong</h1>
                         <p>
-                            The app hit an unexpected error. Reload to jump back into the game —
-                            your session is saved.
+                            Reload to reconnect to your game.
                         </p>
                         <button onClick={() => window.location.reload()}>
                             Reload

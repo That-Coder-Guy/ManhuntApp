@@ -20,7 +20,7 @@ function PermissionsSetup()
             <div className="permissions-dialog-body">
                 <h2>Set up Manhunt</h2>
                 <p className="permissions-dialog-intro">
-                    Joining a game needs the required ones: allow them now, or when you join. They’re all in Settings afterwards.
+                    Allow access now or when you join. Review permissions in Settings.
                 </p>
                 {/* Only the switches scroll: the title and button stay in view */}
                 <div className="permissions-dialog-scroll">

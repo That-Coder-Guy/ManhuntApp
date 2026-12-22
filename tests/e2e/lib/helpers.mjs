@@ -9,6 +9,21 @@ export const BASE = process.env.E2E_BASE || 'http://localhost:3101';
 export const SHOT = process.env.E2E_OUT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'output');
 mkdirSync(SHOT, { recursive: true });
 
+// Which design the run is of (run.mjs --design=new), where a check is about
+// how a screen is laid out
+export const NEW = process.env.E2E_DESIGN === 'new';
+
+// Everyone in the lobby, during a game: a button in the classic design's
+// toolbar, an item in the new one's menu
+export async function openPlayers(page) {
+  if (NEW) {
+    await page.locator('[data-testid="menu-btn"]').click();
+    await page.waitForSelector('ion-popover.lobby-menu [data-testid="players-btn"]');
+    await page.waitForTimeout(400);
+  }
+  await page.locator('[data-testid="players-btn"]').click();
+}
+
 // Stand-in map tiles: OpenStreetMap is unreachable from this sandbox, so
 // serve a light street-like tile (the app night-tints it like real tiles)
 let tileBuffer = null;
@@ -34,6 +49,10 @@ export async function makePlayer(browser, coords, opts = {}) {
     ...opts
   });
   await context.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: tile }));
+  // The design the run is of (run.mjs --design=new), until a page changes it
+  await context.addInitScript((design) => {
+    try { if (design && !localStorage.getItem('manhunt.design')) localStorage.setItem('manhunt.design', design); } catch { /* a page with no storage */ }
+  }, process.env.E2E_DESIGN || '');
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'wakeLock', {
       value: { request: async () => ({ addEventListener() {}, release: async () => {} }) }
@@ -42,6 +61,26 @@ export async function makePlayer(browser, coords, opts = {}) {
     // compass listens immediately like Android does
     if (window.DeviceOrientationEvent) {
       Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { value: undefined, configurable: true });
+    }
+    // A camera for scanning codes: pointed at whatever picture the test puts
+    // in __cameraSees (the code on another page's screen, say), and at
+    // nothing until then. It is a real stream, so the app really reads it
+    if (navigator.mediaDevices) {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 480 });
+        const context = canvas.getContext('2d');
+        const picture = new Image();
+        const timer = setInterval(() => {
+          if (window.__cameraSees && picture.src !== window.__cameraSees) picture.src = window.__cameraSees;
+          context.fillStyle = '#666';
+          context.fillRect(0, 0, 640, 480);
+          if (window.__cameraSees && picture.complete && picture.naturalWidth) context.drawImage(picture, 170, 90, 300, 300);
+          if (stream.getTracks().every((track) => track.readyState === 'ended')) clearInterval(timer);
+        }, 50);
+        const stream = canvas.captureStream(20);
+        window.__cameraStream = stream;
+        return stream;
+      };
     }
     window.__clip = '';
     Object.defineProperty(navigator, 'clipboard', {
@@ -124,6 +163,28 @@ export async function exactPositions(hostPage) {
 export async function startGame(hostPage, ...others) {
   await hostPage.locator('[data-testid="start-game"]').click();
   for (const p of [hostPage, ...others]) await p.waitForSelector('[data-phase="playing"]', { timeout: 8000 });
+}
+
+// What the seeker's phone shows for the hider they caught: opens it, and
+// returns the picture of the code
+export async function showTagCode(seekerPage) {
+  await seekerPage.locator('[data-testid="tag-btn"]').click();
+  const code = seekerPage.locator('ion-modal.show-modal [data-testid="tag-code-img"]');
+  await code.waitFor({ state: 'visible', timeout: 8000 });
+  return code.getAttribute('src');
+}
+
+// "I've been found" on the hider's phone, and the camera on this picture
+export async function scan(hiderPage, picture) {
+  await hiderPage.evaluate(() => { window.__cameraSees = null; });
+  await hiderPage.locator('[data-testid="found-btn"]').click();
+  await hiderPage.waitForSelector('ion-modal.show-modal [data-testid="qr-viewfinder"] .qr-viewfinder-reticle', { timeout: 8000 });
+  await hiderPage.evaluate((src) => { window.__cameraSees = src; }, picture);
+}
+
+// The whole tag: the seeker shows their code, the hider scans it
+export async function tag(hiderPage, seekerPage) {
+  await scan(hiderPage, await showTagCode(seekerPage));
 }
 
 // A big, busy picture, like a photo off a phone: 1600×1200 and far too large

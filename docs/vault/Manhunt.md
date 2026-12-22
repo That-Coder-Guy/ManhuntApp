@@ -23,9 +23,12 @@ Repository: `That-Coder-Guy/ManhuntApp` on GitHub. Work goes straight to `main`.
 - [[Decisions]]: choices made, and why
 
 ## Features
+- [[New design]]
 - [[Game settings]]
+- [[Coming back]]
 - [[Random seekers]]
 - [[Found mechanic]]
+- [[Match replay]]
 - [[Hider seeker info]]
 - [[Jamming]]
 - [[Hider position blur]]

@@ -23,7 +23,8 @@ export function savePermission(value)
 }
 
 // If listeners are attached but no usable event arrives in this window, the
-// device has no absolute orientation source (e.g. no magnetometer)
+// device is taken to have no absolute orientation source (e.g. no
+// magnetometer), until one does arrive after all
 const DETECTION_TIMEOUT_MS = 3000;
 
 // iOS webkitCompassHeading is already sensor-fused and filtered; raw Android
@@ -58,6 +59,27 @@ export function permissionRequestRequired()
         typeof DeviceOrientationEvent.requestPermission === 'function';
 }
 
+// One request at a time: a tap on a button that asks is also the tap that
+// "ask at the next tap" (below) is waiting for
+let asking = null;
+// Once allowed, it stays so until the page is closed: nothing more to ask
+let allowed = false;
+function askPermission()
+{
+    if (allowed) return Promise.resolve('granted');
+    asking ??= Promise.resolve()
+        .then(() => DeviceOrientationEvent.requestPermission())
+        .then((answer) => { allowed = answer === 'granted'; return answer; })
+        .finally(() => { asking = null; });
+    return asking;
+}
+
+// The last reading anywhere on the page, for a view that opens where another
+// just closed (`resume`). An old one would point the wrong way, then swing
+const last = { heading: null, at: 0, status: null };
+const LAST_READING_MS = 3000;
+const recentHeading = () => (performance.now() - last.at < LAST_READING_MS ? last.heading : null);
+
 /**
  * Cross-platform compass heading (degrees clockwise from north, screen-
  * rotation compensated and smoothed), hiding every platform difference:
@@ -70,15 +92,21 @@ export function permissionRequestRequired()
  *   used only when flagged `absolute` (Firefox). Relative orientation events
  *   are NEVER used — their alpha has an arbitrary zero.
  * - Capability is detected at runtime: if no usable event arrives shortly
- *   after listening starts, status becomes 'unsupported'.
+ *   after listening starts, status becomes 'unsupported' (and 'granted'
+ *   again if one comes later: a sensor can be slow to wake).
+ *
+ * `resume`: start from what the last view knew (whether there is a compass,
+ * and a heading a moment old), so the first frame already points the right
+ * way. `quiet`: only keep that up to date, without rendering for each reading.
  */
-function useCompassHeading()
+function useCompassHeading({ resume = false, quiet = false } = {})
 {
-    const [heading, setHeading] = useState(null);
+    const [heading, setHeading] = useState(() => (resume ? recentHeading() : null));
     const [status, setStatus] = useState(() =>
     {
         if (typeof window === 'undefined') return COMPASS_STATUS.UNSUPPORTED;
         if (!window.DeviceOrientationEvent) return COMPASS_STATUS.UNSUPPORTED;
+        if (resume && last.status) return last.status;
         // A denial is never remembered across visits: one mis-tap must not
         // lock the compass away for good, so iOS always starts at 'unknown'
         if (permissionRequestRequired()) return COMPASS_STATUS.UNKNOWN;
@@ -91,9 +119,9 @@ function useCompassHeading()
     const sourceRef = useRef('none');
     const detectionTimerRef = useRef(null);
 
-    const applyReading = useCallback((eventSource, rawHeading) =>
+    const applyReading = useCallback((eventSource, newHeading) =>
     {
-        if (rawHeading == null) return; // unusable reading (near-vertical) — hold last heading
+        if (newHeading == null) return; // unusable reading (face down) — hold last heading
 
         if (SOURCE_PRIORITY[eventSource] < SOURCE_PRIORITY[sourceRef.current]) return;
         if (sourceRef.current !== eventSource) {
@@ -106,9 +134,10 @@ function useCompassHeading()
             detectionTimerRef.current = null;
         }
 
-        const adjusted = applyScreenRotation(rawHeading, getScreenAngle());
         const factor = eventSource === 'webkit' ? SMOOTHING_WEBKIT : SMOOTHING_STANDARD;
-        const smoothed = smoothHeading(headingRef.current, adjusted, factor);
+        const smoothed = smoothHeading(headingRef.current, newHeading, factor);
+        last.heading = smoothed;
+        last.at = performance.now();
 
         // Skip sub-half-degree changes to avoid re-rendering at sensor rate
         if (headingRef.current !== null) {
@@ -118,23 +147,32 @@ function useCompassHeading()
         }
 
         headingRef.current = smoothed;
-        setHeading(smoothed);
-    }, []);
+        if (!quiet) setHeading(smoothed);
+        setStatus(COMPASS_STATUS.GRANTED);
+    }, [quiet]);
 
-    // Attach orientation listeners while granted
+    // (a refusal isn't remembered: the next view asks again)
     useEffect(() =>
     {
-        if (status !== COMPASS_STATUS.GRANTED || typeof window === 'undefined') {
-            return undefined;
-        }
+        if (status === COMPASS_STATUS.GRANTED || status === COMPASS_STATUS.UNSUPPORTED) last.status = status;
+    }, [status]);
+
+    // Attach orientation listeners unless the phone has yet to allow it
+    const listening = typeof window !== 'undefined' && !!window.DeviceOrientationEvent
+        && (status === COMPASS_STATUS.GRANTED || status === COMPASS_STATUS.UNSUPPORTED);
+    useEffect(() =>
+    {
+        if (!listening) return undefined;
 
         const handleOrientation = (event) =>
         {
             if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
-                // Already a true heading, clockwise from north
-                applyReading('webkit', event.webkitCompassHeading);
+                // Already a heading, clockwise from north, however the phone
+                // is held. (A negative accuracy: the phone says it isn't one)
+                if (event.webkitCompassAccuracy < 0) return;
+                applyReading('webkit', applyScreenRotation(event.webkitCompassHeading, getScreenAngle()));
             } else if (event.absolute === true && event.alpha !== null) {
-                applyReading('fallback-absolute', headingFromEuler(event.alpha, event.beta));
+                applyReading('fallback-absolute', headingFromEuler(event.alpha, event.beta, event.gamma, getScreenAngle()));
             }
             // Relative readings are ignored entirely: alpha's zero is arbitrary
         };
@@ -142,7 +180,7 @@ function useCompassHeading()
         const handleOrientationAbsolute = (event) =>
         {
             if (event.alpha !== null) {
-                applyReading('absolute', headingFromEuler(event.alpha, event.beta));
+                applyReading('absolute', headingFromEuler(event.alpha, event.beta, event.gamma, getScreenAngle()));
             }
         };
 
@@ -190,7 +228,7 @@ function useCompassHeading()
                 detectionTimerRef.current = null;
             }
         };
-    }, [status, applyReading]);
+    }, [listening, applyReading]);
 
     const requestPermission = useCallback(async () =>
     {
@@ -199,7 +237,7 @@ function useCompassHeading()
         }
 
         try {
-            const permissionState = await DeviceOrientationEvent.requestPermission();
+            const permissionState = await askPermission();
             if (permissionState === 'granted') {
                 savePermission('granted');
                 setStatus(COMPASS_STATUS.GRANTED);
@@ -223,6 +261,17 @@ function useCompassHeading()
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // An iPhone forgets between openings of the app, and won't be asked again
+    // except by a tap. Someone who has allowed it before isn't left to work
+    // out which: whatever they tap next asks
+    useEffect(() =>
+    {
+        if (status !== COMPASS_STATUS.UNKNOWN || readSavedPermission() !== 'granted') return undefined;
+        const ask = () => requestPermission();
+        document.addEventListener('click', ask, true);
+        return () => document.removeEventListener('click', ask, true);
+    }, [status, requestPermission]);
 
     return { heading, status, source, requestPermission };
 }

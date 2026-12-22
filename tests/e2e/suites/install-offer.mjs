@@ -21,7 +21,7 @@ const id = await createLobby('Install');
   const page = await ctx.newPage();
   await page.goto(`${BASE}/lobby/${id}`);
   check(await offer(page), 'iPhone: offered on the first visit');
-  check(/Share button, then Add to Home Screen/.test(await message(page)), 'with the Share → Add to Home Screen steps', await message(page));
+  check(/Share, then Add to Home Screen/.test(await message(page)), 'with the Share → Add to Home Screen steps', await message(page));
   check(JSON.stringify(await buttons(page)) === '["Got it"]', 'one button', JSON.stringify(await buttons(page)));
   await page.screenshot({ path: `${SHOT}/install-ios.png` });
   await page.locator(`${alertSel} button:has-text("Got it")`).click();
@@ -40,7 +40,7 @@ const id = await createLobby('Install');
   const page = await ctx.newPage();
   await page.goto(BASE);
   check(await offer(page), 'Android: offered on the landing page too');
-  check(/browser’s menu and choose Add to Home screen/.test(await message(page)), 'with the menu steps', await message(page));
+  check(/browser’s menu, choose Add to Home screen/.test(await message(page)), 'with the menu steps', await message(page));
   await page.screenshot({ path: `${SHOT}/install-android-menu.png` });
   await ctx.close();
 }

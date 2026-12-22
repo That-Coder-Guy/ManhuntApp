@@ -1,5 +1,5 @@
 // Jamming: the host's settings, the hider's jammer, and what a seeker sees of a jammed hider
-import { SHOT, createLobby, join, startGame } from '../lib/helpers.mjs';
+import { SHOT, createLobby, join, startGame, NEW, openPlayers } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -48,7 +48,7 @@ const seekerDistance = (page) => text(page, '[data-testid="target-distance"]');
   await host.page.locator(sheet('jam-toggle')).click();
   await host.page.waitForTimeout(400);
   check(await host.page.locator(sheet('jam-duration')).count() === 0 && await host.page.locator(sheet('jam-charge')).count() === 0, 'turned off, its two settings are not shown');
-  check(/track every hider/.test(await text(host.page, sheet('jam-note'))), 'and the note says what off means', await text(host.page, sheet('jam-note')));
+  check(/Hiders can’t block tracking/.test(await text(host.page, sheet('jam-note'))), 'and the note says what off means', await text(host.page, sheet('jam-note')));
   await host.page.locator(sheet('jam-note')).scrollIntoViewIfNeeded();
   await host.page.screenshot({ path: `${SHOT}/jam-settings-off.png` });
 
@@ -86,16 +86,16 @@ const seekerDistance = (page) => text(page, '[data-testid="target-distance"]');
     return { text: b.innerText.replace(/\s+/g, ' ').trim(), inContent: !!b.closest('ion-content'), inToolbar: !!b.closest('ion-header'),
       top: r.top, left: r.left, right: r.right, view: window.innerWidth, clockTop: clock.top };
   });
-  check(/^Abilities Jammer charging · 0:\d\d$/.test(button.text), 'it reads Abilities, and says how the jammer stands', button.text);
+  check((NEW ? /^Jammer charging 0:\d\d$/ : /^Abilities Jammer charging · 0:\d\d$/).test(button.text), 'it says how the jammer stands', button.text);
   check(button.inContent && !button.inToolbar && button.top > button.clockTop && button.left >= 0 && button.right <= button.view, 'on the game screen itself, under the clock, not in the toolbar', JSON.stringify(button));
-  const bar = await maya.page.locator('ion-header ion-buttons ion-button').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
-  check(JSON.stringify(bar) === JSON.stringify(['chat-btn', 'players-btn', 'menu-btn']), 'the toolbar stays chat, players, menu', JSON.stringify(bar));
+  const bar = await maya.page.locator(NEW ? '.nd-dock > button' : 'ion-header ion-buttons ion-button').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
+  check(JSON.stringify(bar) === JSON.stringify(NEW ? ['menu-btn', 'chat-btn'] : ['chat-btn', 'players-btn', 'menu-btn']), 'the other buttons stay as they were', JSON.stringify(bar));
   check(await maya.page.locator('[data-testid="jam-card"]').count() === 0, 'the jammer itself is not on the screen until the menu is opened');
   await maya.page.locator('[data-testid="abilities-btn"]').click();
   await maya.page.waitForSelector('ion-popover.abilities-menu [data-testid="jam-card"]');
   await maya.page.waitForTimeout(400);
   check(/Hider abilities/.test(await text(maya.page, 'ion-popover.abilities-menu .abilities-title')), 'pressing it opens the Abilities menu, with the jammer in it', await text(maya.page, 'ion-popover.abilities-menu .abilities'));
-  check(/Charging · ready in 0:\d\d/.test(await text(maya.page, '[data-testid="jam-status"]')), 'with a countdown', await text(maya.page, '[data-testid="jam-status"]'));
+  check(/Ready in 0:\d\d/.test(await text(maya.page, '[data-testid="jam-status"]')), 'with a countdown', await text(maya.page, '[data-testid="jam-status"]'));
   check(await maya.page.locator('[data-testid="jam-btn"]').evaluate((b) => b.classList.contains('button-disabled') || b.hasAttribute('disabled')), 'and a Jam button that waits');
   check(await host.page.locator('[data-testid="abilities-btn"], [data-testid="jam-card"]').count() === 0, 'seekers have no abilities yet, so no button');
   await maya.page.screenshot({ path: `${SHOT}/jam-hider-charging.png` });
@@ -115,21 +115,21 @@ const seekerDistance = (page) => text(page, '[data-testid="target-distance"]');
   check(await jamIs(maya.page, 'active'), 'one tap starts the jam');
   check(await maya.page.locator('ion-popover.abilities-menu [data-testid="jam-card"]').count() === 1, 'the menu stays open, so she sees it take');
   check(/Hidden from seekers · 0:\d\d left/.test(await text(maya.page, '[data-testid="jam-status"]')), 'with the time left', await text(maya.page, '[data-testid="jam-status"]'));
-  check(/^Jamming · 0:\d\d left$/.test(await text(maya.page, '[data-testid="abilities-status"]')), 'and the Abilities button says so too', await text(maya.page, '[data-testid="abilities-status"]'));
+  check(/^Jamming(?: ·)?\s0:\d\d left$/.test(await text(maya.page, '[data-testid="abilities-status"]')), 'and the Abilities button says so too', await text(maya.page, '[data-testid="abilities-status"]'));
   await maya.page.screenshot({ path: `${SHOT}/jam-hider-active.png` });
 
   // With the menu closed, her own screen still says she is hidden, and for how long
-  await maya.page.mouse.click(60, 700);
+  await maya.page.mouse.click(60, NEW ? 200 : 700);
   check(await waitFor(maya.page, () => !document.querySelector('ion-popover.abilities-menu [data-testid="jam-card"]')), 'tapping away closes the menu');
-  check(/Jamming · hidden from seekers for 0:\d\d/.test(await text(maya.page, '[data-testid="hider-seen"]')), 'and her screen says she is hidden, with the time left', await text(maya.page, '[data-testid="hider-seen"]'));
+  check(/Hidden from seekers for 0:\d\d/.test(await text(maya.page, '[data-testid="hider-seen"]')), 'and her screen says she is hidden, with the time left', await text(maya.page, '[data-testid="hider-seen"]'));
   await maya.page.screenshot({ path: `${SHOT}/jam-hider-screen.png` });
 
   // The seeker, who was tracking her on the compass, is told, and she is gone:
   // back to the list, with her not on it
-  check(await waitFor(host.page, () => [...document.querySelectorAll('ion-toast')].some((t) => /Maya is jamming: gone from your tracking/.test(t.message))), 'the seeker is told Maya is jamming');
+  check(await waitFor(host.page, () => [...document.querySelectorAll('ion-toast')].some((t) => /Maya is jamming · tracking paused/.test(t.message))), 'the seeker is told Maya is jamming');
   check(await waitFor(host.page, () => !document.querySelector('[data-testid="compass-screen"]')), 'the seeker\'s compass, which was on her, closes');
   check(await waitFor(host.page, () => document.querySelectorAll('[data-testid="target-card"]').length === 0), 'and she is gone from the seeker\'s list of hiders');
-  check(/No hider can be tracked right now/.test(await text(host.page, '[data-testid="no-targets"]')), 'which says there is no one to track', await text(host.page, '[data-testid="no-targets"]'));
+  check(/No hiders to track right now/.test(await text(host.page, '[data-testid="no-targets"]')), 'which says there is no one to track', await text(host.page, '[data-testid="no-targets"]'));
   await host.page.screenshot({ path: `${SHOT}/jam-seeker-list.png` });
   // Maya runs 400 m. Nothing about where she is, or was, reaches the seeker's phone
   await maya.ctx.setGeolocation(HIDER_MOVED);
@@ -141,7 +141,7 @@ const seekerDistance = (page) => text(page, '[data-testid="target-distance"]');
   check(!leaked, 'at no point during the jam');
   check(await host.page.locator('[data-testid="target-card"]').count() === 0, 'and she stays off the list');
   // The list of everyone in the lobby still has her: she hasn't left the game
-  await host.page.locator('[data-testid="players-btn"]').click();
+  await openPlayers(host.page);
   await host.page.waitForSelector('ion-modal.show-modal');
   await host.page.waitForTimeout(400);
   check(/Maya[\s\S]*Jamming/.test(await text(host.page, 'ion-modal.show-modal')), 'the lobby\'s list of players still has her, as jamming', (await text(host.page, 'ion-modal.show-modal')).replace(/\s+/g, ' ').slice(0, 120));

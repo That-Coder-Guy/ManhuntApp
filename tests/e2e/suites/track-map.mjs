@@ -127,6 +127,27 @@ await page.locator('[data-testid="track-map-fit"]').click();
 await page.waitForTimeout(800);
 check(await mePressed() === 'false' && await page.locator('.track-map-fit--active').count() === 0, 'and so does Fit');
 await seeker.ctx.setGeolocation(SEEKER);
+await page.waitForTimeout(1500);
+
+// Walking with the map left alone: it keeps following, step after step
+const youInView = () => page.evaluate(() => {
+  const map = document.querySelector('.track-map-wrap').getBoundingClientRect();
+  const you = document.querySelector('.track-you').getBoundingClientRect();
+  const x = (you.left + you.right) / 2, y = (you.top + you.bottom) / 2;
+  return x > map.left && x < map.right && y > map.top && y < map.bottom;
+});
+let leftBehind = 0;
+let takenOver = 0;
+for (let i = 1; i <= 40; i++) {
+  await seeker.ctx.setGeolocation({ latitude: SEEKER.latitude + i * 0.00005, longitude: SEEKER.longitude + i * 0.00005 }); // ~7 m a step
+  await page.waitForTimeout(400);
+  if (!(await youInView())) leftBehind++;
+  if (await page.locator('.track-map-fit--active').count()) takenOver++;
+}
+check(takenOver === 0, 'walking on, the map never takes its own moves for yours', `${takenOver} of 40 steps`);
+check(leftBehind === 0 && await youInView(), 'and you stay in view the whole way', `${leftBehind} of 40 steps`);
+await seeker.ctx.setGeolocation(SEEKER);
+await page.waitForTimeout(1500);
 
 // The choice is remembered: back to the list, then a reload
 await page.locator('[data-testid="compass-back"]').click();

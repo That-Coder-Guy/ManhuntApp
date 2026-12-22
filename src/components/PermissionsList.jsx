@@ -7,7 +7,7 @@ import { phoneSettingsOpener } from '../utils/nativeApp';
 const STATUS_LABELS = {
     requesting: 'Asking…',
     denied: 'Blocked',
-    unsupported: 'Not available on this device',
+    unsupported: 'Unavailable on this device',
     install: 'Only in the Home Screen app',
 };
 
@@ -52,7 +52,7 @@ function PermissionRow({ id, title, requirement, description, status, onToggle, 
  * says so. `location` and `compass` let the caller
  * share its own state for those (the required ones: useRequiredPermissions);
  * `onNotificationsOn` runs when notifications are allowed. `showCamera` adds
- * the camera (for scanning join codes), which matters outside a lobby: the
+ * the camera (for scanning codes), which matters outside a lobby: the
  * installed app's permissions page, and Settings.
  */
 function PermissionsList({ location, compass, onNotificationsOn, showCamera = false })
@@ -86,23 +86,23 @@ function PermissionsList({ location, compass, onNotificationsOn, showCamera = fa
         if (status !== 'granted') return undefined;
 
         const name = title.toLowerCase();
-        const needed = required ? ' A game can’t be joined without it.' : '';
+        const needed = required ? ' Required to join a game.' : '';
         if (!inSettings)
         {
             return setTurnOff({
                 open: true,
                 header: `The ${name} stays on`,
-                message: `Manhunt can’t turn the ${name} off.${needed}`,
+                message: `You can’t disable the ${name} here.${needed}`,
                 buttons: ['OK']
             });
         }
         return setTurnOff({
             open: true,
             // ("Settings" alone would be this app's own page, where this may be showing)
-            header: `Turn ${name} off in your phone’s settings`,
+            header: `${title} access`,
             message: openPhoneSettings
-                ? `Manhunt can’t turn ${name} off itself: only your phone’s settings can.${needed}`
-                : `Manhunt can’t turn ${name} off itself: only your phone’s or browser’s settings for Manhunt can.${needed}`,
+                ? `Turn off ${name} in your phone’s settings for Manhunt.${needed}`
+                : `Turn off ${name} in your phone’s or browser’s settings for Manhunt.${needed}`,
             buttons: openPhoneSettings
                 ? [{ text: 'Not now', role: 'cancel' }, { text: 'Open settings', handler: () => { openPhoneSettings({ direct: true }); } }]
                 : ['OK']
@@ -153,7 +153,7 @@ function PermissionsList({ location, compass, onNotificationsOn, showCamera = fa
                 id="location"
                 title="Location"
                 requirement="Required"
-                description="How far away players are"
+                description="Shows distances. After the game, everyone in the lobby can replay your exact route."
                 status={locationStatus}
                 // A refusal can't be asked again from here; the phone's settings can
                 disabled={locationStatus !== 'prompt'}
@@ -165,7 +165,7 @@ function PermissionsList({ location, compass, onNotificationsOn, showCamera = fa
                     id="compass"
                     title="Compass"
                     requirement="Required"
-                    description="Points the arrow the right way"
+                    description="Orients the map and compass"
                     status={compassStatus}
                     onToggle={requestCompass}
                     onLockedTap={lockedTap('Compass', compassStatus, { required: true, inSettings: false })}
@@ -177,7 +177,7 @@ function PermissionsList({ location, compass, onNotificationsOn, showCamera = fa
                     id="notify"
                     title="Notifications"
                     requirement="Optional"
-                    description="When players are found"
+                    description="Tag alerts and rejoin reminders"
                     status={notifyStatus}
                     // Asks once. ('off' is a choice made in older versions: it turns back on)
                     disabled={!['prompt', 'off'].includes(notifyStatus)}
@@ -190,7 +190,7 @@ function PermissionsList({ location, compass, onNotificationsOn, showCamera = fa
                     id="camera"
                     title="Camera"
                     requirement="Optional"
-                    description="For scanning join codes"
+                    description="Scan invites and seeker codes"
                     status={cameraStatus}
                     // Asks once. ('off' is a choice made in older versions: it turns back on)
                     disabled={!['prompt', 'off'].includes(cameraStatus)}
@@ -203,8 +203,8 @@ function PermissionsList({ location, compass, onNotificationsOn, showCamera = fa
             <div className="permission-blocked" data-testid="permission-blocked">
                 <p className="settings-note">
                     {openPhoneSettings
-                        ? 'A blocked one can only be allowed in your phone’s settings for Manhunt.'
-                        : 'A blocked one can only be allowed in your phone’s or browser’s settings for Manhunt. Allow it there, then come back.'}
+                        ? 'Allow blocked permissions in your phone’s settings for Manhunt.'
+                        : 'Allow blocked permissions in your phone’s or browser’s settings for Manhunt, then return.'}
                 </p>
                 {openPhoneSettings && (
                     <IonButton size="small" className="button-secondary" data-testid="open-phone-settings" onClick={() => openPhoneSettings()}>

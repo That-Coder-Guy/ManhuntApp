@@ -8,9 +8,9 @@
 
     <!-- Shown in iOS's own permission prompts -->
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Manhunt shares your position with the players in your lobby, including while the phone is locked.</string>
+    <string>Manhunt shares your location while you play, even when locked. After the game, everyone in the lobby can replay your exact route.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Manhunt uses the camera to scan a lobby's invite code, and for a profile photo if you take one.</string>
+    <string>Use the camera to scan invites and seeker codes or take a profile photo.</string>
 
     <!-- Staying in a lobby with the phone locked: iOS lets an app that is
          following the player's location keep running (LocationBridge.swift) -->

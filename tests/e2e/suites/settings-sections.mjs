@@ -43,7 +43,7 @@ let all = await parts(host.page);
 check(JSON.stringify(all.map((p) => p.title)) === JSON.stringify(['Global', 'Seekers', 'Hiders']), 'the sheet is in three parts: Global, Seekers, Hiders', JSON.stringify(all.map((p) => p.title)));
 check(all.every((p) => p.about.length > 10), 'each says who it is about', JSON.stringify(all.map((p) => p.about)));
 check(JSON.stringify(all[0].settings) === JSON.stringify(['time-limit', 'head-start', 'found-range', 'fence-toggle']), 'Global: time limit, head start, found range, play area', JSON.stringify(all[0].settings));
-check(JSON.stringify(all[1].settings) === JSON.stringify(['seeker-count', 'hider-blur']), 'Seekers: how many, and how they see a still hider', JSON.stringify(all[1].settings));
+check(JSON.stringify(all[1].settings) === JSON.stringify(['seeker-count', 'hider-blur']), 'Seekers: how many, and how exactly they see the hiders', JSON.stringify(all[1].settings));
 check(JSON.stringify(all[2].settings) === JSON.stringify(['seeker-info-mode', 'jam-toggle', 'jam-duration', 'jam-charge']), 'Hiders: what they know of the seekers, and jamming', JSON.stringify(all[2].settings));
 check(all.every((p) => p.silent === 0), 'every setting has a sentence under it', JSON.stringify(all.map((p) => p.silent)));
 const bar = await host.page.locator(sheet('settings-jump')).locator('ion-segment-button').allInnerTexts();
@@ -94,8 +94,8 @@ const pick = async (testId, label) => {
 };
 check(/until every hider is found/.test(await text(host.page, sheet('time-limit-note'))), 'no time limit: the game goes on until everyone is found', await text(host.page, sheet('time-limit-note')));
 await pick('time-limit', '30 min');
-check(/hiders win.*runs out/s.test(await text(host.page, sheet('time-limit-note'))), 'with one: the hiders win when it runs out', await text(host.page, sheet('time-limit-note')));
-check(/as soon as the game starts/.test(await text(host.page, sheet('head-start-note'))), 'no head start: the seekers set off at once', await text(host.page, sheet('head-start-note')));
+check(/Hiders win.*runs out/s.test(await text(host.page, sheet('time-limit-note'))), 'with one: the hiders win when it runs out', await text(host.page, sheet('time-limit-note')));
+check(/Seekers start immediately/.test(await text(host.page, sheet('head-start-note'))), 'no head start: the seekers set off at once', await text(host.page, sheet('head-start-note')));
 await pick('head-start', '1 min');
 check(/wait this long/.test(await text(host.page, sheet('head-start-note'))), 'with one: the seekers wait', await text(host.page, sheet('head-start-note')));
 
@@ -148,7 +148,7 @@ await guest.page.waitForSelector(sheet('seeker-count'));
 await guest.page.waitForTimeout(600);
 const theirs = await parts(guest.page);
 check(JSON.stringify(theirs.map((p) => [p.title, p.settings])) === JSON.stringify(all.map((p) => [p.title, p.settings])), 'a guest sees the same three parts and settings', JSON.stringify(theirs.map((p) => p.settings)));
-check(/Only the host can change these/.test(await text(guest.page, sheet('settings-locked'))), 'and is told only the host can change them', await text(guest.page, sheet('settings-locked')));
+check(/Only the host can edit settings/.test(await text(guest.page, sheet('settings-locked'))), 'and is told only the host can change them', await text(guest.page, sheet('settings-locked')));
 const locked = await guest.page.evaluate(() => [...document.querySelectorAll('ion-modal.show-modal .setting')].map((one) => {
   const control = one.querySelector('ion-select, ion-toggle');
   return { id: control.dataset.testid, disabled: control.disabled, opacity: getComputedStyle(control).opacity };

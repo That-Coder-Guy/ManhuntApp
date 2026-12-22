@@ -81,6 +81,29 @@ export async function createLobby(lobbyName)
 }
 
 /**
+ * Which of these lobbies are still going (utils/session.js listSessions), in
+ * the order given: `[{ lobby_id, lobby_name, phase, remembered }]`.
+ * Null if the server can't be asked. Never rejects.
+ */
+export async function fetchSessions(sessions)
+{
+    try {
+        const response = await fetch(`${API_BASE}/sessions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sessions: sessions.map(({ lobbyId, playerToken }) => ({ lobby_id: lobbyId, player_token: playerToken ?? undefined }))
+            }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
+        const data = response.ok ? await response.json() : null;
+        return Array.isArray(data?.sessions) ? data.sessions : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * The server's version, from its health check, or null if it can't be
  * reached. Never rejects: it's only used to show a version mismatch.
  */

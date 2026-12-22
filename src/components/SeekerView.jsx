@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
 import { IonButton, IonIcon, IonSegment, IonSegmentButton, IonLabel } from '@ionic/react';
 import { chevronBackOutline } from 'ionicons/icons';
 import CompassArrow from './CompassArrow';
 import TrackMap from './TrackMap';
 import TargetReadout from './TargetReadout';
-import useNow from '../hooks/useNow';
-import { calculateDistance, calculateBearing } from '../utils/geo';
+import useTracking from '../hooks/useTracking';
+import { calculateBearing } from '../utils/geo';
 import { bearingToCardinal } from '../utils/orientation';
 import { PlayerListCard, PlayerRow } from './PlayerList';
 import { playerName } from '../utils/players';
@@ -15,43 +14,9 @@ const TEST_IDS = {
     row: 'target-card', name: 'target-name', distance: 'target-distance'
 };
 
-// Each seeker's choice of compass or map is remembered on their phone
-const TRACK_MODE_KEY = 'manhunt.trackMode';
-
-function loadTrackMode()
-{
-    try { return localStorage.getItem(TRACK_MODE_KEY) === 'map' ? 'map' : 'compass'; } catch { return 'compass'; }
-}
-
 function SeekerView({ players, avatars = {}, currentLocation, playArea = null })
 {
-    const now = useNow();
-    const [selectedId, setSelectedId] = useState(null);
-    const [mode, setMode] = useState(loadTrackMode);
-
-    function chooseMode(next)
-    {
-        setMode(next);
-        try { localStorage.setItem(TRACK_MODE_KEY, next); } catch { /* not remembered */ }
-    }
-
-    // A hider who is jamming has vanished: off the list, off the map, and
-    // if they were being tracked, back to the list. (The server sends no
-    // position for them either, so there is nothing to show)
-    const everyHider = players.filter((player) => !player.is_seeker);
-    const hiders = everyHider.filter((player) => !player.jammed_until);
-    const seekers = players.filter((player) => player.is_seeker);
-    const distanceTo = (player) =>
-        calculateDistance(currentLocation.latitude, currentLocation.longitude, player.latitude, player.longitude);
-
-    // A selected hider who left, switched roles or jams simply drops back to the list
-    const selected = hiders.find((h) => h.player_id === selectedId);
-    // And stays there: when a hider who jammed comes back, the seeker picks
-    // them again from the list, not thrown back onto their compass
-    useEffect(() =>
-    {
-        if (selectedId !== null && !selected) setSelectedId(null);
-    }, [selectedId, selected]);
+    const { now, everyHider, hiders, seekers, distanceTo, selected, setSelectedId, mode, chooseMode } = useTracking(players, currentLocation);
 
     if (selected)
     {
@@ -119,7 +84,7 @@ function SeekerView({ players, avatars = {}, currentLocation, playArea = null })
         <PlayerListCard
             title="Hiders"
             count={hiders.length}
-            emptyText={everyHider.length ? 'No hider can be tracked right now' : 'No hiders in this lobby yet'}
+            emptyText={everyHider.length ? 'No hiders to track right now' : 'No hiders yet'}
             testIds={TEST_IDS}
         >
             {hiders.map((hider) => (

@@ -1,5 +1,5 @@
 // The hider's map of their own side (as the seekers see it, no better), and every seeker in one colour on the seeker's map
-import { SHOT, createLobby, join, startGame } from '../lib/helpers.mjs';
+import { SHOT, createLobby, join, startGame, NEW } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -23,6 +23,10 @@ const hank = await join(browser, id, HANK, { name: 'Hank', host: true, seeker: t
 const sam = await join(browser, id, SAM, { name: 'Sam', seeker: true });
 const maya = await join(browser, id, MAYA, { name: 'Maya' });
 const priya = await join(browser, id, PRIYA, { name: 'Priya' });
+// A play area round everyone, its top edge well inside the view
+await hank.page.evaluate(() => window.__manhuntSocket.timeout(4000).emitWithAck('update-settings', { settings: { geofence: { points: [
+  { latitude: 39.1928, longitude: -96.5822 }, { latitude: 39.1928, longitude: -96.5785 },
+  { latitude: 39.1888, longitude: -96.5785 }, { latitude: 39.1888, longitude: -96.5822 }] } } }));
 await tap(maya.page);
 await tap(hank.page);
 await startGame(hank.page, sam.page, maya.page, priya.page);
@@ -38,12 +42,15 @@ check(await waitFor(maya.page, () => document.querySelectorAll('[data-testid="tr
 check(/Priya/.test(await text(maya.page, '[data-testid="track-pin"]')), 'by name', await text(maya.page, '[data-testid="track-pin"]'));
 check(await maya.page.locator('.track-pin-label', { hasText: /^You$/ }).count() === 1, 'and herself, as "You"');
 check(await maya.page.locator('.track-seeker, .track-you').count() === 0, 'no seeker is drawn on a hider\'s map');
-check(/You and 1 other hider · seekers aren’t shown/.test(await text(maya.page, '[data-testid="hider-map-note"]')), 'and a line says so', await text(maya.page, '[data-testid="hider-map-note"]'));
+// (the new design's line says how near the nearest is instead)
+check((NEW ? /Nearest seeker \d+\s?m · not on the map/ : /You and 1 other hider · seekers aren’t shown/).test(await text(maya.page, '[data-testid="hider-map-note"]')), 'and a line says so', await text(maya.page, '[data-testid="hider-map-note"]'));
+const edge = (page) => page.locator('.track-play-area').evaluate((e) => [e.getAttribute('stroke'), e.getAttribute('stroke-width')].join(' ')).catch(() => 'none');
+check(await edge(maya.page) === '#4db8ff 3', 'the play area\'s edge is a bright blue line', await edge(maya.page));
 await maya.page.waitForTimeout(1200);
 await maya.page.screenshot({ path: `${SHOT}/hider-map.png` });
 
-// On the wire: for Priya, the very point the seekers have (she is standing
-// still, so an area), not her position. A hider who gets caught has learned
+// On the wire: for Priya, the very point the seekers have (an area),
+// not her position. A hider who gets caught has learned
 // nothing the seekers didn't know. And never a seeker's position
 const where = (list) => { const p = list.find((q) => q.name === 'Priya'); return p && [p.latitude, p.longitude, p.uncertainty_m]; };
 const mayaHas = where(await lastPlayers(maya.page));
@@ -86,6 +93,7 @@ check(await waitFor(hank.page, () => document.querySelectorAll('.track-seeker').
 const fills = await hank.page.evaluate(() => [...document.querySelectorAll('.track-seeker, .track-you')].map((dot) => dot.getAttribute('fill')));
 check(fills.length === 2 && new Set(fills).size === 1, 'in one colour', fills.join(', '));
 check(await hank.page.locator('[data-testid="track-pin"]').count() === 2, 'and both hiders as pins');
+check(await edge(hank.page) === '#4db8ff 3', 'and the play area\'s edge is the same blue', await edge(hank.page));
 await hank.page.waitForTimeout(1200);
 await hank.page.screenshot({ path: `${SHOT}/seeker-map-seekers.png` });
 

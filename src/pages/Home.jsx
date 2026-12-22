@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     IonPage, IonHeader, IonToolbar, IonTitle, IonContent, IonButtons,
@@ -7,82 +6,31 @@ import {
 } from '@ionic/react';
 import { qrCodeOutline, settingsOutline } from 'ionicons/icons';
 import BrandMark from '../components/BrandMark.jsx';
-import { createLobby, fetchServerVersion } from '../utils/api.js';
-import { APP_VERSION, formatVersion, isDifferentVersion } from '../utils/version.js';
-import { useUpdateReady, applyAppUpdate } from '../utils/appUpdate.js';
+import { APP_VERSION, formatVersion } from '../utils/version.js';
+import { applyAppUpdate } from '../utils/appUpdate.js';
 import QrScanModal from '../components/QrScanModal.jsx';
-import { parseLobbyId, lobbyPath } from '../utils/lobbyLink.js';
-import { updateSession } from '../utils/session.js';
+import ScrollList from '../components/ScrollList.jsx';
+import useHome, { PHASE_NAMES } from '../hooks/useHome.js';
+import { useNewDesign } from '../utils/design.js';
+import NewHome from '../new/NewHome.jsx';
 
+/** The home page, in the design chosen in Settings */
 function Home()
 {
-    const [newLobbyName, setNewLobbyName] = useState('');
-    const [joinLobbyId, setJoinLobbyId] = useState('');
-    const [isCreating, setIsCreating] = useState(false);
-    const [isScannerOpen, setIsScannerOpen] = useState(false);
-    const [toast, setToast] = useState('');
-    const [serverVersion, setServerVersion] = useState(null);
+    const [newDesign] = useNewDesign();
+    return newDesign ? <NewHome /> : <ClassicHome />;
+}
+
+function ClassicHome()
+{
+    const {
+        newLobbyName, setNewLobbyName, joinLobbyId, setJoinLobbyId, joining, isCreating, isScannerOpen, setIsScannerOpen,
+        toast, setToast, serverVersion, outOfStep, updateReady, rejoinable, createLobbyClick, joinLobbyClick, rejoin, handleScan
+    } = useHome();
     const navigate = useNavigate();
 
-    // The server's version: if it differs, this phone is showing an older
-    // (or newer) copy of the app than the server runs
-    useEffect(() =>
-    {
-        let active = true;
-        fetchServerVersion().then((version) => { if (active) setServerVersion(version); });
-        return () => { active = false; };
-    }, []);
-    const outOfStep = isDifferentVersion(APP_VERSION, serverVersion);
-
-    // A downloaded update applies itself here, unless that would throw away
-    // something being typed; then the version line offers it instead
-    const updateReady = useUpdateReady();
-    const busy = !!newLobbyName.trim() || !!joinLobbyId.trim() || isCreating || isScannerOpen;
-    useEffect(() =>
-    {
-        if (updateReady && !busy) applyAppUpdate();
-    }, [updateReady, busy]);
-
-    async function createLobbyClick()
-    {
-        const name = newLobbyName.trim();
-        if (!name) return setToast('Name the lobby first');
-
-        setIsCreating(true);
-        try {
-            const { lobby_id: lobbyId, host_key: hostKey } = await createLobby(name);
-            // The key is what makes this player the host once they join
-            updateSession(lobbyId, { hostKey });
-            navigate(lobbyPath(lobbyId));
-        } catch (error) {
-            console.error('Error creating lobby:', error);
-            setToast("Couldn't create the lobby. Check your connection and try again.");
-        } finally {
-            setIsCreating(false);
-        }
-    }
-
-    function joinLobbyClick()
-    {
-        if (!joinLobbyId.trim()) return setToast('Enter a lobby ID or invite link');
-
-        const lobbyId = parseLobbyId(joinLobbyId);
-        if (!lobbyId) return setToast("That isn't a lobby ID or invite link");
-        navigate(lobbyPath(lobbyId));
-    }
-
-    // Invite codes encode the join URL, so a scan joins straight away, the
-    // same as when the phone's own camera opens the link
-    function handleScan(scannedText)
-    {
-        setIsScannerOpen(false);
-        const lobbyId = parseLobbyId(scannedText);
-        if (!lobbyId) return setToast("That QR code isn't a Manhunt invite");
-        navigate(lobbyPath(lobbyId));
-    }
-
     return (
-        <IonPage data-testid="home-page">
+        <IonPage className="home-page" data-testid="home-page">
             <IonHeader>
                 <IonToolbar>
                     <IonTitle>
@@ -100,14 +48,6 @@ function Home()
             </IonHeader>
             <IonContent className="ion-padding home-content">
                 <div className="home-center">
-                <header className="home-intro">
-                    <h1>Play manhunt outdoors</h1>
-                    <p>
-                        Seekers follow a live compass to each hider. Hiders see how
-                        close every seeker is.
-                    </p>
-                </header>
-
                 <div className="home-cards">
                 <IonCard>
                     <IonCardHeader>
@@ -119,13 +59,15 @@ function Home()
                             className="field-input"
                             placeholder="Lobby name"
                             aria-label="Lobby name"
+                            enterkeyhint="go"
+                            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !isCreating) createLobbyClick(); }}
                             value={newLobbyName}
                             onIonInput={(e) => setNewLobbyName(e.detail.value ?? '')}
                         />
                         <IonButton
                             data-testid="create-btn"
                             expand="block"
-                            className="ion-margin-top"
+                            className={joining ? "ion-margin-top button-secondary" : "ion-margin-top"}
                             onClick={createLobbyClick}
                             disabled={isCreating}
                         >
@@ -135,38 +77,63 @@ function Home()
                 </IonCard>
 
                 <IonCard>
-                    <IonCardHeader>
+                    <IonCardHeader className="join-heading">
                         <IonCardTitle>Join a game</IonCardTitle>
+                        <button type="button" className="inline-action" data-testid="scan-qr-btn"
+                            aria-label="Scan a lobby QR code" onClick={() => setIsScannerOpen(true)}>
+                            <IonIcon icon={qrCodeOutline} aria-hidden="true" /> Scan QR
+                        </button>
                     </IonCardHeader>
                     <IonCardContent>
-                        <div className="join-row">
-                            <IonInput
-                                data-testid="join-id-input"
-                                className="field-input"
-                                placeholder="Lobby ID or invite link"
-                                aria-label="Lobby ID or invite link"
-                                value={joinLobbyId}
-                                onIonInput={(e) => setJoinLobbyId(e.detail.value ?? '')}
-                            />
-                            <IonButton
-                                data-testid="scan-qr-btn"
-                                className="qr-scan-btn"
-                                aria-label="Scan a lobby QR code"
-                                onClick={() => setIsScannerOpen(true)}
-                            >
-                                <IonIcon slot="icon-only" icon={qrCodeOutline} />
-                            </IonButton>
-                        </div>
+                        <IonInput
+                            data-testid="join-id-input"
+                            className="field-input"
+                            placeholder="Lobby ID or invite link"
+                            aria-label="Lobby ID or invite link"
+                            enterkeyhint="go"
+                            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !isCreating) joinLobbyClick(); }}
+                            value={joinLobbyId}
+                            onIonInput={(e) => setJoinLobbyId(e.detail.value ?? '')}
+                        />
                         <IonButton
                             data-testid="join-btn"
                             expand="block"
-                            className="ion-margin-top button-secondary"
+                            className={joining ? "ion-margin-top" : "ion-margin-top button-secondary"}
                             onClick={joinLobbyClick}
                         >
                             Join lobby
                         </IonButton>
                     </IonCardContent>
                 </IonCard>
+
+                {/* Lobbies this phone left, or dropped out of, that are still going.
+                    The card grows into the room left on the screen; past that they scroll in it */}
+                {rejoinable.length > 0 && (
+                    <IonCard className="rejoin-card" data-testid="rejoin-card">
+                        <IonCardHeader>
+                            <IonCardTitle>Rejoin a game</IonCardTitle>
+                        </IonCardHeader>
+                        <IonCardContent>
+                            <ScrollList className="rejoin-list" label="Lobbies to rejoin">
+                                {rejoinable.map((lobby) => (
+                                    <li key={lobby.lobby_id} className="rejoin-row" data-testid="rejoin-row" data-lobby={lobby.lobby_id}>
+                                        <div className="rejoin-words">
+                                            <p className="rejoin-name">{lobby.lobby_name}</p>
+                                            <p className="rejoin-about">{PHASE_NAMES[lobby.phase]}</p>
+                                        </div>
+                                        <IonButton
+                                            data-testid="home-rejoin-btn"
+                                            aria-label={`Rejoin ${lobby.lobby_name}`}
+                                            onClick={() => rejoin(lobby)}
+                                        >
+                                            Rejoin
+                                        </IonButton>
+                                    </li>
+                                ))}
+                            </ScrollList>
+                        </IonCardContent>
+                    </IonCard>
+                )}
                 </div>
 
                 {/* Which update this is, so you can tell one has gone through */}
@@ -174,12 +141,12 @@ function Home()
                     <p>{formatVersion(APP_VERSION)}</p>
                     {updateReady ? (
                         <p className="home-version-update" data-testid="update-ready">
-                            A new version is ready ·{' '}
+                            Update available ·{' '}
                             <button type="button" className="link-button" onClick={applyAppUpdate}>Reload now</button>
                         </p>
                     ) : outOfStep && (
                         <p className="home-version-warning" data-testid="version-mismatch">
-                            Server is on version {serverVersion.build ?? '?'} ({serverVersion.commit}). Reload to update.
+                            Server version {serverVersion.build ?? '?'} ({serverVersion.commit}). Reload to update.
                         </p>
                     )}
                 </footer>

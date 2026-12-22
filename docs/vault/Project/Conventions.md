@@ -18,6 +18,8 @@ The app was redesigned with the *unslop* skill: quiet chrome, one accent, delibe
 - **Signature**: the GPS fix dot (solid when fresh, a ring when stale).
 - Motion: one easing curve, short; nothing loops for decoration.
 
+The [[New design]] has its own rules, at the top of `src/new/new.css`. A change to what a screen does goes into both designs; a shared hook or component is the place for it.
+
 ## Code
 - Comments explain why, in plain words.
 - Player-typed text is never put into HTML strings (textContent only).

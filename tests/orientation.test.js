@@ -40,16 +40,55 @@ test('headingFromEuler: pitch does not change azimuth while below vertical', () 
     assertClose(headingFromEuler(90, -45), 270, 'tilted toward user');
 });
 
-test('headingFromEuler: near-vertical device is unusable → null', () => {
-    assert.equal(headingFromEuler(0, 90), null);
-    assert.equal(headingFromEuler(120, 85), null);
-    assert.equal(headingFromEuler(120, 95), null);
+// What a phone reports when the person holding it faces `heading`, with the
+// screen raised by `tilt` (0 flat, 90 upright) and the phone turned on its side by `screenAngle`
+function held(heading, tilt, screenAngle = 0)
+{
+    const rad = Math.PI / 180;
+    const [h, t, q] = [heading * rad, tilt * rad, screenAngle * rad];
+    // The screen's own axes, as [east, north, up]
+    const up = [Math.sin(h) * Math.cos(t), Math.cos(h) * Math.cos(t), Math.sin(t)];
+    const right = [Math.cos(h), -Math.sin(h), 0];
+    const out = [-Math.sin(h) * Math.sin(t), -Math.cos(h) * Math.sin(t), Math.cos(t)];
+    // The phone's: its top is the screen's left when it lies at 90 degrees
+    const x = right.map((part, i) => part * Math.cos(q) + up[i] * Math.sin(q));
+    const y = up.map((part, i) => part * Math.cos(q) - right[i] * Math.sin(q));
+    // Back to the spec's angles: Z(alpha)·X(beta)·Y(gamma), gamma within ±90
+    let [alpha, beta, gamma] = [Math.atan2(-y[0], y[1]), Math.asin(Math.max(-1, Math.min(1, y[2]))), Math.atan2(-x[2], out[2])];
+    if (out[2] < 0)
+    {
+        alpha = Math.atan2(y[0], -y[1]);
+        beta = (beta >= 0 ? Math.PI : -Math.PI) - beta;
+        gamma = Math.atan2(x[2], -out[2]);
+    }
+    return [((alpha / rad) + 360) % 360, beta / rad, gamma / rad, screenAngle];
+}
+
+test('headingFromEuler: however steeply the phone is held, the heading is the way you face', () => {
+    for (const screenAngle of [0, 90, 270]) {
+        for (let tilt = 0; tilt <= 150; tilt += 3) {
+            for (let heading = 0; heading < 360; heading += 15) {
+                // (exactly upright, the spec's angles have no one answer; a phone is never exactly anything)
+                const at = tilt === 90 ? 90.5 : tilt;
+                assertClose(headingFromEuler(...held(heading, at, screenAngle)), heading, `facing ${heading}, raised ${at}, screen at ${screenAngle}`, 0.01);
+            }
+        }
+    }
 });
 
-test('headingFromEuler: tipped past vertical flips the projection', () => {
-    // beta=180: device flat but face-down; top edge points opposite to alpha=0 north?
-    // top of device: east=0, north=cos(0)*cos(180)=-1 → heading 180
-    assertClose(headingFromEuler(0, 180), 180, 'face-down');
+test('headingFromEuler: raising the phone past upright does not turn the heading round', () => {
+    let last = null;
+    for (let tilt = 40; tilt <= 130; tilt += 0.7) {
+        const heading = headingFromEuler(...held(200, tilt));
+        assert.notEqual(heading, null, `raised ${tilt}`);
+        if (last !== null) assertClose(heading, last, `raised ${tilt}`, 0.5);
+        last = heading;
+    }
+});
+
+test('headingFromEuler: face down is unusable → null', () => {
+    assert.equal(headingFromEuler(0, 180), null);
+    assert.equal(headingFromEuler(120, 175), null);
 });
 
 test('headingFromEuler: missing alpha → null', () => {

@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { IonItem, IonLabel, IonCard, IonCardHeader, IonCardTitle, IonCardContent, IonButton, IonIcon, IonToast, IonAlert, IonPopover } from '@ionic/react';
-import { warningOutline, flash, flashOutline, chevronDown } from 'ionicons/icons';
+import { qrCodeOutline, scanOutline, playCircleOutline, warningOutline, flash, flashOutline, chevronDown } from 'ionicons/icons';
 import useNow from '../hooks/useNow';
 import { formatDistance } from '../utils/geo';
 import {
     formatClock, formatDuration, describeSettings, playAreaStatus, gameClock, foundStatus, jamView, jamSettings, formatSeekers,
-    FOUND_RANGE_DEFAULT_M, SEEKER_INFO_DEFAULT, JAM_DEFAULTS, HIDER_BLUR_DEFAULT_M
+    FOUND_RANGE_DEFAULT_M, SEEKER_INFO_DEFAULT, JAM_DEFAULTS, HIDER_BLUR_DEFAULT_M, RESULT_TEXT
 } from '../utils/game';
 import { playerName } from '../utils/players';
 
-/** One fixed-height row summarising the rules; opens the settings sheet */
-export function SettingsRow({ settings, isHost, onOpen })
+/** One fixed-height row summarising the rules; opens the settings sheet. `icon` stands in for its title (the new design) */
+export function SettingsRow({ settings, isHost, onOpen, icon = null })
 {
     const { seekers, playArea, timeLimit, headStart, foundRange, seekerInfo, jamming, hiderBlur } = describeSettings(settings);
     // The found range, seeker info, jamming and hider positions only show when the host changed them, to keep the line short
@@ -28,10 +28,11 @@ export function SettingsRow({ settings, isHost, onOpen })
             aria-label={isHost ? 'Edit game settings' : 'View game settings'}
             onClick={onOpen}
         >
+            {icon && <IonIcon className="settings-row-icon" icon={icon} aria-hidden="true" />}
             <IonLabel>
-                <h2>Game settings</h2>
+                {!icon && <h2>Game settings</h2>}
                 <p className="player-freshness" data-testid="settings-summary">
-                    {[seekers, playArea, timeLimit, headStart !== 'None' && `${headStart} head start`, customRange && `found ≤ ${foundRange}`, customInfo && seekerInfo,
+                    {[seekers, playArea, timeLimit, headStart !== 'None' && `${headStart} head start`, customRange && `tag range ${foundRange}`, customInfo && seekerInfo,
                         customBlur && hiderBlur, customJam && jamming]
                         .filter(Boolean).join(' · ')}
                 </p>
@@ -54,7 +55,7 @@ export function GameStatusCard({ game, settings, isSeeker, location, clockOffset
     let value = formatClock(clock?.elapsedMs ?? 0);
     if (clock?.kind === 'head_start')
     {
-        label = isSeeker ? 'Hiders are hiding' : 'Head start · hide now';
+        label = isSeeker ? 'Head start' : 'Head start · hide';
         value = formatClock(clock.remainingMs);
     }
     else if (clock?.kind === 'limit')
@@ -71,7 +72,7 @@ export function GameStatusCard({ game, settings, isSeeker, location, clockOffset
             className="name-card status-card"
             data-testid="game-status"
             onClick={onOpenMap}
-            aria-label={onOpenMap ? 'Game status. Tap to see the play area map' : undefined}
+            aria-label={onOpenMap ? 'View play area map' : undefined}
         >
             <div className="status-row">
                 <div className="status-clock">
@@ -79,11 +80,11 @@ export function GameStatusCard({ game, settings, isSeeker, location, clockOffset
                     <span className="status-value" data-testid="game-clock">{value}</span>
                 </div>
                 <div className="status-side">
-                    <span className="status-role" data-testid="game-role">{isSeeker ? 'Seeker' : 'Hider'}</span>
+                    <span className={isSeeker ? "status-role status-role--seeker" : "status-role"} data-testid="game-role">{isSeeker ? 'Seeker' : 'Hider'}</span>
                     {!settings?.geofence ? (
-                        <span className="status-area">No play area</span>
+                        <span className="status-area">No boundary</span>
                     ) : !area ? (
-                        <span className="status-area">Finding your position</span>
+                        <span className="status-area">Locating you…</span>
                     ) : area.outside ? (
                         <span className="status-area status-area--out" data-testid="out-of-bounds">
                             <IonIcon icon={warningOutline} aria-hidden="true" />
@@ -112,7 +113,7 @@ export function JamCard({ jam, clockOffset, startJam })
     if (!view) return null;
 
     const status = {
-        charging: `Charging · ready in ${formatClock(view.remainingMs)}`,
+        charging: `Ready in ${formatClock(view.remainingMs)}`,
         // (short enough for one line on a narrow phone)
         ready: `Ready · hides you for ${formatDuration(jam.duration_s)}`,
         active: `Hidden from seekers · ${formatClock(view.remainingMs)} left`
@@ -125,7 +126,7 @@ export function JamCard({ jam, clockOffset, startJam })
             await startJam();
         } catch (err) {
             setError(err.status === 'network_error'
-                ? "Couldn't reach the server. Check your connection and try again."
+                ? "Can’t reach the server. Check your connection."
                 : err.message || 'That didn’t work. Try again.');
         } finally {
             setIsBusy(false);
@@ -164,9 +165,9 @@ export function JamCard({ jam, clockOffset, startJam })
  * the jammer; seekers have none yet, and get no button (nor does a hider in
  * a lobby with jamming off). The button says how the jammer stands without
  * being opened. The menu stays open after Jam is pressed, so the hider sees
- * it take.
+ * it take. It opens below its button, or above with `side="top"`.
  */
-export function AbilitiesMenu({ jam, clockOffset, startJam })
+export function AbilitiesMenu({ jam, clockOffset, startJam, side = 'bottom' })
 {
     const now = useNow(500);
     const view = jamView(jam, now + clockOffset);
@@ -174,10 +175,10 @@ export function AbilitiesMenu({ jam, clockOffset, startJam })
     const [tap, setTap] = useState(null);
     if (!view) return null;
 
-    const standing = {
-        charging: `Jammer charging · ${formatClock(view.remainingMs)}`,
-        ready: 'Jammer ready',
-        active: `Jamming · ${formatClock(view.remainingMs)} left`
+    const [standing, left] = {
+        charging: ['Jammer charging', formatClock(view.remainingMs)],
+        ready: ['Jammer ready'],
+        active: ['Jamming', `${formatClock(view.remainingMs)} left`]
     }[view.state];
     return (
         <>
@@ -189,9 +190,10 @@ export function AbilitiesMenu({ jam, clockOffset, startJam })
                 event={tap}
                 onDidDismiss={() => setTap(null)}
                 arrow={false}
-                side="bottom"
+                side={side}
                 alignment="center"
-                size="cover"
+                // As wide as its button, unless (the new design) that's a small one
+                size={side === 'top' ? 'auto' : 'cover'}
                 className="lobby-menu abilities-menu"
                 data-testid="abilities-menu"
             >
@@ -211,19 +213,16 @@ export function AbilitiesMenu({ jam, clockOffset, startJam })
             >
                 <IonIcon icon={view.state === 'charging' ? flashOutline : flash} aria-hidden="true" />
                 <span className="abilities-btn-title">Abilities</span>
-                <span className="abilities-btn-status" data-testid="abilities-status">{standing}</span>
+                <span className="abilities-btn-status" data-testid="abilities-status">
+                    {/* ("Jammer" can go where there's no room: the bolt says that) */}
+                    {standing.startsWith('Jammer ') && <span className="abilities-btn-what">Jammer </span>}
+                    <span className="abilities-btn-standing">{standing.replace('Jammer ', '')}</span>{left && <><span className="abilities-btn-dot"> · </span><span className="abilities-btn-left">{left}</span></>}
+                </span>
                 <IonIcon className="abilities-btn-more" icon={chevronDown} aria-hidden="true" />
             </button>
         </>
     );
 }
-
-const RESULT_TEXT = {
-    all_found: 'Everyone was found. The seekers win.',
-    time_up: "Time's up. The hiders win.",
-    host_ended: 'The host ended the game.',
-    no_hiders: 'No hiders are left.'
-};
 
 export function GameOverCard({ game, players = [] })
 {
@@ -260,42 +259,61 @@ export function GameOverCard({ game, players = [] })
     );
 }
 
+/** Under the results: opens the replay of the game (Replay.jsx) */
+export function ReplayRow({ onOpen })
+{
+    return (
+        <IonItem button detail className="name-card settings-row replay-row" data-testid="replay-row" onClick={onOpen}>
+            <IonIcon slot="start" icon={playCircleOutline} aria-hidden="true" />
+            <IonLabel><h2>Match replay</h2></IonLabel>
+        </IonItem>
+    );
+}
+
+/** The hint under a footer's button. The new design puts it inside the button, and makes room for a long one */
+const hintClass = (text) => `phase-footer-hint${text.length > 30 ? ' phase-footer-hint--long' : ''}`;
+
 /**
- * The hider's footer during the game: "I've been found", unlocked while a
- * seeker is within the lobby's found range. Asks first, then the server
- * checks the distance again and moves the hider to the seekers.
+ * The seeker's footer during the game: shows the code that the hider they
+ * caught has to scan (Tagging.jsx).
  */
-export function FoundFooter({ game, settings, location, seekerInfo, clockOffset, declareFound })
+export function TagFooter({ game, clockOffset, onShowCode })
+{
+    const now = useNow(1000);
+    const waiting = !!game && now + clockOffset < game.head_start_ends_at;
+    return (
+        <div className="phase-footer tag-footer" data-testid="tag-footer">
+            <IonButton expand="block" data-testid="tag-btn" disabled={waiting} onClick={onShowCode}>
+                <IonIcon slot="start" icon={qrCodeOutline} aria-hidden="true" />
+                Tag a hider
+            </IonButton>
+            <p className="phase-footer-hint" data-testid="tag-hint">
+                {waiting ? 'Unlocks after the head start' : 'Show your QR code to the hider'}
+            </p>
+        </div>
+    );
+}
+
+/**
+ * The hider's footer during the game: "Scan seeker’s code", unlocked while a
+ * seeker is within the lobby's found range. Opens the camera for the
+ * seeker's code (Tagging.jsx); with it the server checks the distance again
+ * and moves the hider to the seekers.
+ */
+export function FoundFooter({ onMap, game, settings, location, seekerInfo, clockOffset, isBusy, onScan })
 {
     const now = useNow(1000);
     const status = foundStatus({ game, settings, location, seekerInfo, serverNow: now + clockOffset });
-    const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-    const [isBusy, setIsBusy] = useState(false);
-    const [error, setError] = useState('');
 
     const range = formatDistance(status.range);
     const hint = {
-        head_start: 'Unlocks once the head start is over',
-        no_fix: 'Waiting for your position',
+        head_start: 'Unlocks after the head start',
+        no_fix: 'Locating you…',
         no_seeker: `Unlocks when a seeker is within ${range}`,
-        out_of_range: `Nearest seeker ${formatDistance(status.distance)} away · unlocks within ${range}`,
-        in_range: `A seeker is ${formatDistance(status.distance)} away`,
-        unknown: `Tap once a seeker is within ${range} of you`
+        out_of_range: onMap ? `Seeker ${formatDistance(status.distance)} away · range ${range}` : `Unlocks within ${range}`,
+        in_range: onMap ? `A seeker is ${formatDistance(status.distance)} away` : 'Scan when you’re caught',
+        unknown: `Scan within ${range} of a seeker`
     }[status.state];
-
-    async function confirm()
-    {
-        setIsBusy(true);
-        try {
-            await declareFound(location);
-        } catch (err) {
-            setError(err.status === 'network_error'
-                ? "Couldn't reach the server. Check your connection and try again."
-                : err.message || 'That didn’t work. Try again.');
-        } finally {
-            setIsBusy(false);
-        }
-    }
 
     return (
         <div className="phase-footer" data-testid="found-footer">
@@ -303,23 +321,12 @@ export function FoundFooter({ game, settings, location, seekerInfo, clockOffset,
                 expand="block"
                 data-testid="found-btn"
                 disabled={!['in_range', 'unknown'].includes(status.state) || isBusy}
-                onClick={() => setIsConfirmOpen(true)}
+                onClick={onScan}
             >
-                {isBusy ? 'Sending…' : 'I’ve been found'}
+                <IonIcon slot="start" icon={scanOutline} aria-hidden="true" />
+                {isBusy ? 'Sending…' : 'Scan seeker’s code'}
             </IonButton>
-            <p className="phase-footer-hint" data-testid="found-hint">{hint}</p>
-            <IonAlert
-                isOpen={isConfirmOpen}
-                cssClass="found-alert"
-                header="Were you found?"
-                message="You’ll join the seekers for the rest of the game."
-                buttons={[
-                    { text: 'Not yet', role: 'cancel' },
-                    { text: 'I’ve been found', handler: confirm }
-                ]}
-                onDidDismiss={() => setIsConfirmOpen(false)}
-            />
-            <IonToast isOpen={!!error} message={error} duration={4000} onDidDismiss={() => setError('')} />
+            <p className={hintClass(hint)} data-testid="found-hint">{hint}</p>
         </div>
     );
 }
@@ -340,7 +347,7 @@ export function PhaseFooter({ phase, isHost, hostName, canStart, seekerCount = 1
             await action();
         } catch (err) {
             setError(err.status === 'network_error'
-                ? "Couldn't reach the server. Check your connection and try again."
+                ? "Can’t reach the server. Check your connection."
                 : err.message || 'That didn’t work. Try again.');
         } finally {
             setIsBusy(false);
@@ -351,31 +358,30 @@ export function PhaseFooter({ phase, isHost, hostName, canStart, seekerCount = 1
     // Nobody picks a side: the seekers are drawn when the game starts
     const picked = `${formatSeekers(seekerCount)} will be picked at random`;
     const tooFew = seekerCount === 1
-        ? 'Needs at least 2 players: one to seek, one to hide'
+        ? 'Needs at least 2 players'
         : `Needs at least ${playersNeeded} players for ${formatSeekers(seekerCount)}`;
 
     return (
-        <div className="phase-footer" data-testid="phase-footer">
+        <div className="phase-footer lobby-actions" data-testid="phase-footer">
             {isHost && phase === 'lobby' && (
                 <>
                     <IonButton expand="block" data-testid="start-game" disabled={!canStart || isBusy} onClick={() => run(hostActions.startGame)}>
                         {isBusy ? 'Starting…' : 'Start game'}
                     </IonButton>
-                    <p className="phase-footer-hint" data-testid="start-hint">{canStart ? picked : tooFew}</p>
+                    <p className={hintClass(canStart ? picked : tooFew)} data-testid="start-hint">{canStart ? picked : tooFew}</p>
                 </>
             )}
             {isHost && phase === 'ended' && (
                 <>
                     <IonButton expand="block" data-testid="reset-game" disabled={isBusy} onClick={() => run(hostActions.resetGame)}>
-                        Back to the lobby
+                        Back to lobby
                     </IonButton>
-                    <p className="phase-footer-hint">New seekers are picked for the next game</p>
                 </>
             )}
             {!isHost && (
                 <>
                     <p className="phase-footer-waiting" data-testid="waiting-for-host">
-                        {phase === 'lobby' ? `${waitingFor} to start the game` : `${waitingFor} to go back to the lobby`}
+                        {phase === 'lobby' ? `${waitingFor} to start` : `${waitingFor} to reopen the lobby`}
                     </p>
                     {phase === 'lobby' && <p className="phase-footer-hint" data-testid="start-hint">{picked}</p>}
                 </>

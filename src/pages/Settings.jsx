@@ -5,6 +5,7 @@ import {
 } from '@ionic/react';
 import { chevronBack } from 'ionicons/icons';
 import { useTextSize, useReduceMotion } from '../utils/accessibility';
+import { useNewDesign } from '../utils/design';
 import { useKeepScreenOn, wakeLockSupported } from '../hooks/usePermissions';
 import PermissionsList from '../components/PermissionsList';
 
@@ -19,6 +20,7 @@ const TEXT_SIZE_NAMES = { default: 'Default', large: 'Large', larger: 'Larger' }
 function Settings()
 {
     const navigate = useNavigate();
+    const [newDesign, setNewDesign] = useNewDesign();
     const [textSize, setTextSize] = useTextSize();
     const [reduceMotion, setReduceMotion] = useReduceMotion();
     const [keepScreenOn, setKeepScreenOn] = useKeepScreenOn();
@@ -37,6 +39,23 @@ function Settings()
                 </IonToolbar>
             </IonHeader>
             <IonContent className="settings-page">
+                <h3 className="settings-section">Appearance</h3>
+                <IonList inset className="settings-list preference-list">
+                    <IonItem>
+                        <IonLabel>
+                            <h2>New design</h2>
+                            <p>Simpler screens, smoother motion</p>
+                        </IonLabel>
+                        <IonToggle
+                            slot="end"
+                            aria-label="New design"
+                            data-testid="toggle-design"
+                            checked={newDesign}
+                            onIonChange={(e) => setNewDesign(e.detail.checked)}
+                        />
+                    </IonItem>
+                </IonList>
+
                 <h3 className="settings-section">Permissions</h3>
                 <PermissionsList showCamera />
 
@@ -58,7 +77,7 @@ function Settings()
                     <IonItem>
                         <IonLabel>
                             <h2>Reduce motion</h2>
-                            <p>Less movement on screen</p>
+                            <p>Minimise animations</p>
                         </IonLabel>
                         <IonToggle
                             slot="end"
@@ -79,7 +98,7 @@ function Settings()
                             <IonItem>
                                 <IonLabel>
                                     <h2>Keep screen on</h2>
-                                    <p>The game stops updating when the screen goes off</p>
+                                    <p>Locking your screen may pause updates</p>
                                 </IonLabel>
                                 <IonToggle
                                     slot="end"

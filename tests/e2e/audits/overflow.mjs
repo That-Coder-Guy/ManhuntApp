@@ -3,7 +3,7 @@
 // ancestor (overflow hidden/clip) unless it is ellipsized text; anything
 // outside the viewport horizontally.
 import { chromium } from '../lib/playwright.mjs';
-import { BASE, makePlayer, createLobby, join, startGame, fakePhoto } from '../lib/helpers.mjs';
+import { BASE, makePlayer, createLobby, join, startGame, fakePhoto, openPlayers } from '../lib/helpers.mjs';
 
 const SIZES = [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 390, height: 844 }];
 const findings = [];
@@ -168,7 +168,7 @@ for (const vp of SIZES) {
   await host.page.waitForSelector('[data-testid="share-qr-img"]'); await host.page.waitForTimeout(500);
   await audit(host.page, `${tag} invite`);
   await host.page.locator('[data-testid="share-close"]').click(); await host.page.waitForTimeout(500);
-  await host.page.locator('[data-testid="players-btn"]').click(); await host.page.waitForTimeout(600);
+  await openPlayers(host.page); await host.page.waitForTimeout(600);
   await audit(host.page, `${tag} players`);
   await host.page.locator('[data-testid="players-close"]').click(); await host.page.waitForTimeout(500);
 

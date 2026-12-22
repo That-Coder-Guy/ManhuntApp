@@ -28,8 +28,8 @@ function ConnectionBanner({ connectionState, lastSyncTime, gpsError, gpsDenied =
                 <div className="connection-banner connection-banner-gps" role="status" data-testid="gps-banner">
                     <FixDot fresh={false} />
                     <span>{gpsDenied
-                        ? 'Location is blocked · allow it in your phone’s settings to play'
-                        : 'GPS signal lost · your position isn’t updating'}</span>
+                        ? 'Location blocked · allow access in settings'
+                        : 'GPS lost · location updates paused'}</span>
                 </div>
             )}
         </>

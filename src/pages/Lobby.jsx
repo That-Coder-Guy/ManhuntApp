@@ -32,10 +32,6 @@ function LobbySession({ lobbyId })
     }, [gate, permissionsKnown, permissions.ready]);
 
     const saveSession = useCallback((joined) => updateSession(lobbyId, { playerToken: joined.player_token }), [lobbyId]);
-    const forgetSession = useCallback(() =>
-    {
-        clearSession(lobbyId, { everything: true });
-    }, [lobbyId]);
 
     const lobby = useLobbySocket(lobbyId, credentials, saveSession);
     const { joinState, pushKey, registerPush, leaveLobby } = lobby;
@@ -45,16 +41,17 @@ function LobbySession({ lobbyId })
     const leaveFromGate = useCallback(async () =>
     {
         await leaveLobby();
-        forgetSession();
         navigate('/');
-    }, [leaveLobby, forgetSession, navigate]);
+    }, [leaveLobby, navigate]);
 
     useEffect(() =>
     {
         // A dead token can't be resumed: forget it so the next visit joins
         // fresh (a creator keeps their host key)
         if (joinState === JOIN_STATE.PLAYER_TIMED_OUT) clearSession(lobbyId);
-        if (joinState === JOIN_STATE.KICKED) clearSession(lobbyId, { everything: true });
+        // Nothing to go back to, or not wanted back. (Leaving keeps the
+        // session: the home page offers the lobby again, see useRejoinable)
+        if (joinState === JOIN_STATE.KICKED || joinState === JOIN_STATE.LOBBY_NOT_FOUND) clearSession(lobbyId, { everything: true });
     }, [joinState, lobbyId]);
 
     switch (joinState)
@@ -65,7 +62,7 @@ function LobbySession({ lobbyId })
         case JOIN_STATE.JOINED:
             return (
                 <>
-                    <LobbyFound lobbyId={lobbyId} lobby={lobby} onLeft={forgetSession} />
+                    <LobbyFound lobbyId={lobbyId} lobby={lobby} />
                     <PermissionsGate
                         // After the first-visit install offer, never on top of it
                         isOpen={gate === 'open' && installOffer.status === 'done'}

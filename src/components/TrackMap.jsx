@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { IonIcon } from '@ionic/react';
-import { scanOutline, locateOutline, compassOutline } from 'ionicons/icons';
-import { createMap, showView, watchSize, dragFollowsRotation, toLatLng, hasPosition, STREET_ZOOM } from '../utils/leafletBase';
-import useCompassHeading from '../hooks/useCompassHeading';
+import { scanOutline, locateOutline } from 'ionicons/icons';
+import { createMap, showView, watchSize, dragFollowsRotation, drawPlayArea, toLatLng, hasPosition, STREET_ZOOM } from '../utils/leafletBase';
+import useCompassHeading, { COMPASS_STATUS } from '../hooks/useCompassHeading';
 import useSmoothAngle from '../hooks/useSmoothAngle';
 import { initials } from '../utils/avatar';
 import { playerName, playerFreshness } from '../utils/players';
@@ -13,10 +13,11 @@ import { playerName, playerFreshness } from '../utils/players';
 const EDGE_MARGIN = 0.12;
 // Space kept clear around framed markers, in pixels
 const FRAME_PADDING = 32;
-// Whether the map turns with the phone (the align button), remembered
+// Whether the map turns with the phone (the Align button): on until turned
+// off, remembered
 const TURNS_KEY = 'manhunt.mapTurns';
 
-const readTurns = () => { try { return localStorage.getItem(TURNS_KEY) === '1'; } catch { return false; } };
+const readTurns = () => { try { return localStorage.getItem(TURNS_KEY) !== '0'; } catch { return true; } };
 const saveTurns = (on) => { try { localStorage.setItem(TURNS_KEY, on ? '1' : '0'); } catch { /* not remembered */ } };
 
 // Every seeker on the map is this one colour (the accent), you included;
@@ -26,14 +27,16 @@ const SEEKER_COLOUR = '#ff7b2c';
 /**
  * A hider's pin: initials in a disc, ringed green while their fix is fresh.
  * The tracked hider's pin is larger; it and any pin given a `label` carry a
- * name. Built with textContent, never HTML strings: names are typed by players.
+ * name. With a `face` (their picture), that instead of the initials. Built
+ * with textContent, never HTML strings: names are typed by players.
  */
-function hiderIcon(player, { tracked, fresh, label = tracked ? playerName(player) : null })
+function hiderIcon(player, { tracked, fresh, face = null, label = tracked ? playerName(player) : null })
 {
     const root = document.createElement('div');
     const disc = document.createElement('span');
     disc.className = 'track-pin-disc';
-    disc.textContent = initials(playerName(player));
+    if (face) disc.append(Object.assign(document.createElement('img'), { src: face, alt: '', draggable: false }));
+    else disc.textContent = initials(playerName(player));
     root.appendChild(disc);
     if (label)
     {
@@ -57,7 +60,7 @@ function hiderIcon(player, { tracked, fresh, label = tracked ? playerName(player
  * A seeker's: you and the other seekers (dots, all one colour), the hider
  * you're tracking (large labelled pin, dashed line from you), the other
  * hiders (tap one to track them instead) and the play area. A hider the
- * server only places to within some distance (slow or still) has that area
+ * server only places to within some distance has that area
  * drawn round their pin. It frames you and the hider once, then stays put
  * while you pan and zoom, reframing only if either of you nears the edge;
  * "Fit" frames you both again.
@@ -66,31 +69,37 @@ function hiderIcon(player, { tracked, fresh, label = tracked ? playerName(player
  * you face (it turns the align button on). The map then stays centred on
  * you as you walk, until you drag it, press Fit, or track someone else.
  *
+ * `avatars` (pictures by player) puts faces on the pins instead of initials.
+ *
  * A hider's (`youAre="hider"`, no `target`): you and your fellow hiders, as
  * named pins, and the play area. The others are where the seekers see them,
  * area and all. No seekers: their positions never reach a hider's phone. It
  * frames all of you.
  *
- * North is up until the align button is pressed: then, like the compass
- * dial, the map turns with the phone, so the way you face is up, and the
- * button's needle shows where north has gone. Pressing it again puts north
- * back up. The map is drawn on a square big enough to cover the view at any
+ * Like the compass dial, the map turns with the phone, so the way you face
+ * is up and the map lies as the streets do. The Align button turns that off
+ * and on, and its needle shows where north has gone. Off, north is
+ * up. The map is drawn on a square big enough to cover the view at any
  * angle, turned with CSS; pins, labels and Leaflet's controls are turned
  * back so they stay upright.
  */
-function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, seekers = [], playArea, onSelect = null, now })
+function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, seekers = [], avatars = null, playArea, onSelect = null, now, resumeCompass = false })
 {
     const wrapRef = useRef(null);
     const containerRef = useRef(null);
     // The visible view and the turned square behind it, in pixels
     const viewRef = useRef({ width: 0, height: 0, side: 0 });
 
-    // Which way is up: north, or (the align button) the way the phone faces
-    const { heading } = useCompassHeading();
+    // Which way is up: the way the phone faces, or (Align turned off) north
+    const { heading, status: compass, requestPermission } = useCompassHeading({ resume: resumeCompass });
     const [turns, setTurns] = useState(readTurns);
     const canTurn = heading !== null;
+    // An iPhone gives no heading until a tap has asked it to, so the button
+    // has to be there before there is one
+    const mustAsk = compass === COMPASS_STATUS.UNKNOWN || compass === COMPASS_STATUS.DENIED;
+    const turning = turns && canTurn;
     const rotationRef = useRef(0);
-    useSmoothAngle(canTurn && turns ? -heading : 0, (degrees) =>
+    useSmoothAngle(turning ? -heading : 0, (degrees) =>
     {
         rotationRef.current = degrees;
         wrapRef.current?.style.setProperty('--map-rotation', `${degrees}deg`);
@@ -98,6 +107,7 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
 
     function align(on)
     {
+        if (on && mustAsk) requestPermission();
         saveTurns(on);
         setTurns(on);
     }
@@ -106,8 +116,6 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
     const pendingViewRef = useRef(null);
     // Who moved the map last: until the seeker pans or zooms, it follows both
     const userMovedRef = useRef(false);
-    const programmaticRef = useRef(false);
-    const programmaticTimerRef = useRef(null);
     const framedTargetRef = useRef(null);
     const [userMoved, setUserMoved] = useState(false);
     // Centred on you and staying there ("centre on me"), until a drag or Fit
@@ -128,21 +136,12 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         setFollowing(on);
     }
 
-    // The next move is ours, not the player's. Leaflet fires no moveend when
-    // the view doesn't change, so the flag also clears itself
-    function moveIsOurs()
-    {
-        programmaticRef.current = true;
-        clearTimeout(programmaticTimerRef.current);
-        programmaticTimerRef.current = setTimeout(() => { programmaticRef.current = false; }, 600);
-    }
-
     // Put you in the middle: zoomed to street level the first time, then
     // just slid along as you walk
     function centreOnYou({ zoomIn = false } = {})
     {
         const map = mapRef.current;
-        if (!map || !hasPosition(you)) return;
+        if (!map || !containerRef.current || !hasPosition(you)) return;
         // Leaflet drops a view asked for while a zoom is still animating (our
         // own reframing, say), so the press would do nothing: keep it for
         // when the zoom lands
@@ -151,7 +150,6 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
             waitingCentreRef.current = { zoomIn: zoomIn || !!waitingCentreRef.current?.zoomIn };
             return;
         }
-        moveIsOurs();
         if (zoomIn) showView(map, containerRef.current, pendingViewRef, { center: toLatLng(you), zoom: Math.max(map.getZoom(), STREET_ZOOM) });
         else map.panTo(toLatLng(you));
     }
@@ -159,7 +157,7 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
     function frame(force = false)
     {
         const map = mapRef.current;
-        if (!map) return;
+        if (!map || !containerRef.current) return;
         // You and who you're tracking; with no one to track, everyone shown
         const points = (target ? [you, target] : [you, ...hiders]).filter(hasPosition).map(toLatLng);
         if (!points.length) return;
@@ -178,7 +176,6 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         // A square inside that circle, with room around the markers
         const box = Math.max(0, (radius - FRAME_PADDING) * Math.SQRT2);
         const padding = side ? Math.max(FRAME_PADDING, (side - box) / 2) : FRAME_PADDING;
-        moveIsOurs();
         const view = points.length === 1
             ? { center: points[0], zoom: Math.max(map.getZoom(), STREET_ZOOM - 1) }
             : { bounds: L.latLngBounds(points), padding: [padding, padding] };
@@ -222,25 +219,35 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         // the player chose
         const viewWatcher = new ResizeObserver(() =>
         {
+            if (!wrap.isConnected) return; // (on its way out)
             sizeToView();
             if (!userMovedRef.current) frameRef.current?.(true);
         });
         viewWatcher.observe(wrap);
         layersRef.current = {
             area: L.layerGroup().addTo(map),
+            // (on their own: the play area's layer is emptied each time it's drawn)
+            spread: L.layerGroup().addTo(map),
             line: L.layerGroup().addTo(map),
             seekers: L.layerGroup().addTo(map),
             hiders: L.layerGroup().addTo(map),
             you: L.layerGroup().addTo(map)
         };
-        // Our own fitBounds/setView also fire move events; only the seeker's
-        // own drags and zooms count as taking over the view
+        // Only the player's own drags and zooms count as taking over the view.
+        // The map's move and zoom events can't tell them from ours (a slide of
+        // ours cut short by the next one looked like theirs, and the map stopped
+        // following after a few steps), so it's what they do that is listened for
         const takeOver = () =>
         {
             userMovedRef.current = true;
             setUserMoved(true);
         };
-        map.on('movestart zoomstart', () => { if (!programmaticRef.current) takeOver(); });
+        const onPinch = (event) => { if (event.touches.length > 1) takeOver(); };
+        const onZoomButton = (event) => { if (event.target.closest('.leaflet-control-zoom')) takeOver(); };
+        const onKey = (event) => { if (/^(Arrow|[+=_-]$)/.test(event.key)) takeOver(); };
+        const byHand = { wheel: takeOver, touchstart: onPinch, click: onZoomButton, keydown: onKey };
+        for (const [name, heard] of Object.entries(byHand)) container.addEventListener(name, heard, { capture: true, passive: true });
+        map.on('dblclick', takeOver);
         // A finger on the map is always the player, and lets go of "centre on me"
         // (zooming doesn't: it keeps the middle where it is)
         map.on('dragstart', () =>
@@ -251,7 +258,6 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         });
         map.on('moveend', () =>
         {
-            programmaticRef.current = false;
             // Kept centred on you: a move of ours that ended anywhere else
             // (a slide and a zoom that overlapped, say) is put right. Looked
             // at a moment later, and only once the map has stopped: a slide
@@ -268,7 +274,7 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
             });
         });
         // A centring asked for mid-zoom, now that the zoom has landed (after
-        // this event's own moveend, which would take the move for the player's)
+        // this event's own moveend)
         map.on('zoomend', () =>
         {
             const waiting = waitingCentreRef.current;
@@ -281,24 +287,19 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         {
             viewWatcher.disconnect();
             stopWatching();
-            clearTimeout(programmaticTimerRef.current);
+            for (const [name, heard] of Object.entries(byHand)) container.removeEventListener(name, heard, { capture: true });
             map.remove();
             mapRef.current = null;
         };
     }, []);
 
-    // The play area, quiet so the tracking line stands out
+    // The play area: where the edge is has to be plain at a glance
     useEffect(() =>
     {
         const layer = layersRef.current?.area;
         if (!layer) return;
         layer.clearLayers();
-        if (playArea?.length >= 3)
-        {
-            L.polygon(playArea.map(toLatLng), {
-                color: '#8990a2', weight: 1.5, fillColor: '#8990a2', fillOpacity: 0.06, interactive: false
-            }).addTo(layer);
-        }
+        drawPlayArea(layer, playArea);
     }, [playArea]);
 
     // Hider pins live as long as their player: each update moves them in
@@ -321,7 +322,8 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
             const fresh = playerFreshness(hider, now).fresh;
             // A pin is a button only where tapping it tracks that hider
             const selectable = !tracked && !!latest.current.onSelect;
-            const key = `${tracked}|${fresh}|${selectable}|${playerName(hider)}`;
+            const face = avatars?.[hider.player_id] ?? null;
+            const key = `${tracked}|${fresh}|${selectable}|${playerName(hider)}|${face ?? ''}`;
             let pin = pins.get(hider.player_id);
             if (!pin)
             {
@@ -334,7 +336,7 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
             if (pin.key !== key)
             {
                 // With no one tracked (a hider's map) every pin carries its name
-                pin.marker.setIcon(hiderIcon(hider, { tracked, fresh, label: tracked || !target ? playerName(hider) : null }));
+                pin.marker.setIcon(hiderIcon(hider, { tracked, fresh, face, label: tracked || !target ? playerName(hider) : null }));
                 // The tracked hider sits on top and isn't a button
                 pin.marker.setZIndexOffset(tracked ? 1000 : 0);
                 pin.marker.getElement()?.setAttribute('title', selectable ? `Track ${playerName(hider)}` : '');
@@ -343,13 +345,13 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
                 pin.key = key;
             }
 
-            // The area a slow or still hider is somewhere in
+            // The area a hider is somewhere in
             if (hider.uncertainty_m > 0)
             {
                 const style = tracked
                     ? { color: '#ff7b2c', opacity: 0.7, fillOpacity: 0.1 }
                     : { color: '#a3a9b8', opacity: 0.45, fillOpacity: 0.05 };
-                if (!pin.area) pin.area = L.circle(toLatLng(hider), { radius: hider.uncertainty_m, weight: 1.5, interactive: false }).addTo(layers.area);
+                if (!pin.area) pin.area = L.circle(toLatLng(hider), { radius: hider.uncertainty_m, weight: 1.5, interactive: false }).addTo(layers.spread);
                 pin.area.setLatLng(toLatLng(hider));
                 pin.area.setRadius(hider.uncertainty_m);
                 pin.area.setStyle(style);
@@ -394,7 +396,7 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         {
             // A hider like the others, named "You"
             L.marker(toLatLng(you), {
-                icon: hiderIcon(self ?? { name: 'You' }, { tracked: true, fresh: true, label: 'You' }),
+                icon: hiderIcon(self ?? { name: 'You' }, { tracked: true, fresh: true, face: avatars?.[self?.player_id] ?? null, label: 'You' }),
                 keyboard: false, interactive: false, zIndexOffset: 1000
             }).addTo(layers.you);
         }
@@ -447,7 +449,7 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
         userMovedRef.current = true;
         setUserMoved(true);
         setFollow(true);
-        if (!turns) align(true);
+        if (!turning) align(true);
         centreOnYou({ zoomIn: true });
     }
 
@@ -475,30 +477,26 @@ function TrackMap({ you, youAre = 'seeker', self = null, target = null, hiders, 
                     onClick={centreOnMe}
                     disabled={!hasPosition(you)}
                     aria-pressed={following}
-                    aria-label={canTurn ? 'Centre on you, facing the way you face' : 'Centre on you'}
-                    title={canTurn ? 'Centre on you, facing the way you face' : 'Centre on you'}
+                    aria-label={canTurn ? 'Centre on you and follow your heading' : 'Centre on you'}
+                    title={canTurn ? 'Centre on you and follow your heading' : 'Centre on you'}
                 >
                     <IonIcon icon={locateOutline} aria-hidden="true" />
                 </button>
-                {canTurn && (
+                {(canTurn || mustAsk) && (
                     <button
                         type="button"
-                        className={`track-map-align${turns ? ' track-map-align--on' : ''}`}
+                        className={`track-map-align${turning ? ' track-map-align--on' : ''}`}
                         data-testid="track-map-align"
-                        onClick={() => align(!turns)}
-                        aria-pressed={turns}
-                        aria-label={turns ? 'Put north back up' : 'Turn the map the way you face'}
-                        title={turns ? 'Put north back up' : 'Turn the map the way you face'}
+                        onClick={() => align(!turning)}
+                        aria-pressed={turning}
+                        aria-label="Align map with your heading"
+                        title={turning ? 'Keep north up' : 'Follow your heading'}
                     >
-                        {turns ? (
-                            // Turned with you: a needle that points north, turning with the map
-                            <svg viewBox="0 0 24 24" aria-hidden="true" className="track-map-north-needle">
-                                <path d="M12 3 L16 12 L8 12 Z" className="track-map-north-tip" />
-                                <path d="M12 21 L16 12 L8 12 Z" className="track-map-north-tail" />
-                            </svg>
-                        ) : (
-                            <IonIcon icon={compassOutline} aria-hidden="true" />
-                        )}
+                        {/* A needle that points north, turning with the map */}
+                        <svg viewBox="0 0 24 24" aria-hidden="true" className="track-map-north-needle">
+                            <path d="M12 3 L16 12 L8 12 Z" className="track-map-north-tip" />
+                            <path d="M12 21 L16 12 L8 12 Z" className="track-map-north-tail" />
+                        </svg>
                     </button>
                 )}
             </div>

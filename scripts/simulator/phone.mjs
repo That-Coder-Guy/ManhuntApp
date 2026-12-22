@@ -6,6 +6,8 @@
 //     one localStorage: each gets its own keys, "sim:<lobby>:<phone>:…",
 //     behind the usual interface);
 //   - stands in for the phone's location and compass, fed by the simulator;
+//   - stands in for its camera, which sees the tag code on any other phone's
+//     screen, so a hider can be caught;
 //   - passes "Before you play", takes its name and side, and, on the host's
 //     phone, starts the game once everyone is in.
 //
@@ -99,6 +101,43 @@
         navigator.permissions.query = (descriptor) => (descriptor?.name === 'geolocation'
             ? Promise.resolve({ state: 'granted', onchange: null })
             : query(descriptor));
+    }
+
+    // ---- Camera: pointed at whichever phone here is showing a tag code ----
+
+    const codeOnShow = () =>
+    {
+        for (let i = 0; i < window.parent.frames.length; i++)
+        {
+            try {
+                const code = window.parent.frames[i].document.querySelector('ion-modal.show-modal [data-testid="tag-code-img"]');
+                if (code?.naturalWidth) return code;
+            } catch { /* not one of the simulator's phones */ }
+        }
+        return null;
+    };
+    if (navigator.mediaDevices)
+    {
+        navigator.mediaDevices.getUserMedia = async () =>
+        {
+            const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 });
+            const context = canvas.getContext('2d');
+            const stream = canvas.captureStream(10);
+            const timer = setInterval(() =>
+            {
+                if (stream.getTracks().every((track) => track.readyState === 'ended')) return clearInterval(timer);
+                context.fillStyle = '#3a3f4d';
+                context.fillRect(0, 0, 480, 480);
+                const code = codeOnShow();
+                if (code) return context.drawImage(code, 110, 110, 260, 260);
+                context.fillStyle = '#e8eaf1';
+                context.font = '22px sans-serif';
+                context.textAlign = 'center';
+                context.fillText('Tap “Tag a hider”', 240, 230);
+                context.fillText('on a seeker’s phone', 240, 262);
+            }, 100);
+            return stream;
+        };
     }
 
     // ---- Compass: the phone points the way it walks ----

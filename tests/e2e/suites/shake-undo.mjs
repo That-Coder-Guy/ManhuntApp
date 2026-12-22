@@ -1,7 +1,7 @@
 // iPhone: leaving a text field clears the page's undo history (an empty frame
 // opens and closes; in Safari that empties the list a shake would undo).
 // Here: that it happens, and that nothing else changes
-import { BASE, makePlayer, passGate } from '../lib/helpers.mjs';
+import { BASE, makePlayer, passGate, NEW } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 const browser = await chromium.launch();
 let failures = 0;
@@ -33,7 +33,7 @@ await page.locator(FIELD).click();
 await page.keyboard.type('Riverside');
 const whileTyping = await frames(page);
 check(whileTyping.added === 0, 'nothing happens while typing');
-await page.locator('h1').click(); // leave the field
+await page.locator(NEW ? '.nd-wordmark' : '[data-testid="home-page"] ion-title').click(); // leave the field
 await page.waitForTimeout(200);
 const left = await frames(page);
 check(left.added === 1 && left.removed === 1, 'leaving the field opens and closes one empty frame', JSON.stringify(left));
@@ -51,7 +51,10 @@ await input.fill('');
 await page.keyboard.type('Maya');
 await page.locator('[data-testid="name-save"]').click();
 await page.waitForTimeout(600);
-check(/Maya/.test(await page.locator('[data-testid="lobby-players-list"]').innerText()), 'renaming still saves');
+// (in the new design your own row is the field itself; Save goes once the server has the name)
+check(NEW
+  ? await input.inputValue() === 'Maya' && await page.locator('[data-testid="name-save"]').count() === 0
+  : /Maya/.test(await page.locator('[data-testid="lobby-players-list"]').innerText()), 'renaming still saves');
 const afterSave = await frames(page);
 check(afterSave.added === afterSave.removed && afterSave.added >= 2, 'and the history is cleared on the way out', JSON.stringify(afterSave));
 // Undo still works while typing
@@ -66,7 +69,7 @@ const other = await phone(null);
 await other.page.goto(BASE);
 await other.page.locator(FIELD).click();
 await other.page.keyboard.type('Park');
-await other.page.locator('h1').click();
+await other.page.locator(NEW ? '.nd-wordmark' : '[data-testid="home-page"] ion-title').click();
 await other.page.waitForTimeout(200);
 check((await frames(other.page)).added === 0, 'other devices are left alone');
 await browser.close();

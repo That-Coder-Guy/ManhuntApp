@@ -26,7 +26,7 @@ function ProfileCard({ player, avatar, updatePlayer, setAvatar })
     const isDirty = trimmed !== currentName;
 
     const describe = (err, fallback) => (err.status === 'network_error'
-        ? "Couldn't reach the server. Check your connection and try again."
+        ? "Can’t reach the server. Check your connection."
         : err.message || fallback);
 
     async function saveName()
@@ -97,8 +97,7 @@ function ProfileCard({ player, avatar, updatePlayer, setAvatar })
 
                     <div className="name-field">
                         <IonNote className="name-field-label">Your name</IonNote>
-                        {/* Save overlays the input's reserved trailing strip, so it
-                            appearing never resizes anything */}
+                        {/* Save sits inside the field while the name has unsaved edits. */}
                         <div className="name-input-wrap">
                             <IonInput
                                 data-testid="name-input"
@@ -130,7 +129,7 @@ function ProfileCard({ player, avatar, updatePlayer, setAvatar })
                 isOpen={isPhotoMenuOpen}
                 header="Your picture"
                 buttons={[
-                    { text: 'Choose a new picture', handler: () => fileInputRef.current?.click() },
+                    { text: 'Change picture', handler: () => fileInputRef.current?.click() },
                     { text: 'Remove picture', role: 'destructive', handler: removePhoto },
                     { text: 'Cancel', role: 'cancel' }
                 ]}

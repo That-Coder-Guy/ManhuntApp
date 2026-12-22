@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
+import { createPositionFilter } from '../src/utils/positionFilter.js';
 import { formatHiderDistance } from '../src/utils/geo.js';
 import { describeSettings, HIDER_BLUR_DEFAULT_M } from '../src/utils/game.js';
 
 const require = createRequire(import.meta.url);
 const {
-    DEFAULT_SETTINGS, LIMITS, BLUR, applySettings, distanceMeters, hiderSpeed, nextBlurShare, blurredPosition
+    DEFAULT_SETTINGS, LIMITS, BLUR_MARGIN, applySettings, distanceMeters, blurredPosition, settledPosition, seenOutOfBounds, SETTLE
 } = require('../server/game.js');
 
 const START = { latitude: 39.19, longitude: -96.58 };
@@ -23,15 +24,7 @@ const METRES_PER_DEGREE = 111_195;
 // `metres` north of START
 const north = (metres, from = START) => ({ latitude: from.latitude + metres / METRES_PER_DEGREE, longitude: from.longitude });
 const east = (metres, from = START) => ({ latitude: from.latitude, longitude: from.longitude + metres / (METRES_PER_DEGREE * Math.cos((from.latitude * Math.PI) / 180)) });
-// A fix every `everyS` seconds, going north at `speed` m/s, the last one at `now`
-function walk(speed, seconds, now, everyS = 2)
-{
-    const fixes = [];
-    for (let t = 0; t <= seconds; t += everyS) fixes.push({ ...north(speed * t), at: now - (seconds - t) * 1000 });
-    return fixes;
-}
-
-test('a still hider is seen within 25 m by default, and the host can change or drop that', () => {
+test('hiders are seen within 25 m by default, and the host can change or drop that', () => {
     assert.equal(DEFAULT_SETTINGS.hider_blur_m, 25);
     assert.equal(applySettings(DEFAULT_SETTINGS, { hider_blur_m: 0 }).settings.hider_blur_m, 0, '0: always exact');
     assert.equal(applySettings(DEFAULT_SETTINGS, { hider_blur_m: 250 }).settings.hider_blur_m, 250);
@@ -40,97 +33,17 @@ test('a still hider is seen within 25 m by default, and the host can change or d
     }
 });
 
-test('speed is the ground actually covered, so wobble on the spot is standing still', () => {
-    const now = 1_000_000_000;
-    assert.equal(hiderSpeed([], now), 0, 'no fixes yet');
-    assert.equal(hiderSpeed([{ ...START, at: now - 5000 }, { ...north(8), at: now }], now), 0, 'too little history to say they are moving');
-
-    const walking = hiderSpeed(walk(1.4, 60, now), now);
-    assert.ok(Math.abs(walking - 1.4) < 0.05, `walking pace: ${walking}`);
-    assert.ok(Math.abs(hiderSpeed(walk(3, 60, now), now) - 3) < 0.1, 'running');
-
-    // GPS noise: 6 m this way and that for a minute, going nowhere
-    const wobble = Array.from({ length: 31 }, (_, i) => ({ ...(i % 2 ? north(6) : east(6)), at: now - (60 - i * 2) * 1000 }));
-    assert.ok(hiderSpeed(wobble, now) < BLUR.steps[1][0], `wobble reads as still: ${hiderSpeed(wobble, now)}`);
-
-    // Walked for a minute, then stood for ten seconds: the short look back says stopped
-    const stopped = walk(1.4, 60, now - 10_000).concat([{ ...north(1.4 * 60), at: now }]);
-    assert.ok(hiderSpeed(stopped, now) < 0.1, `stopped: ${hiderSpeed(stopped, now)}`);
-    // Stopped reporting altogether (a phone standing still may send nothing): still
-    assert.equal(hiderSpeed(walk(1.4, 60, now - 45_000), now), 0);
-    // Only just set off at a run: not yet moving for long enough to be shown exactly
-    const setOff = [{ ...START, at: now - 60_000 }, { ...START, at: now - 16_000 }, ...walk(3, 6, now)];
-    assert.ok(hiderSpeed(setOff, now) < BLUR.exact_mps, `just set off: ${hiderSpeed(setOff, now)}`);
-    // Fixes that don't fall on the window's edge: the speed is over the time between them, not the window
-    const uneven = [{ ...START, at: now - 21_000 }, { ...north(21), at: now - 7_000 }, { ...north(42), at: now }];
-    assert.ok(Math.abs(hiderSpeed(uneven, now) - 2) < 0.05, `uneven fixes: ${hiderSpeed(uneven, now)}`);
-});
-
-test('the radius halves as the speed doubles, and is nothing faster than an 11-minute mile', () => {
-    const shareAt = (speed) => nextBlurShare(null, speed);
-    const elevenMinuteMile = 1609.344 / (11 * 60);
-    assert.ok(Math.abs(BLUR.exact_mps - elevenMinuteMile) < 1e-9 && Math.abs(elevenMinuteMile - 2.438) < 0.001);
-    assert.deepEqual([0, 0.3, 0.6, 0.62, 1.2, 1.23, 2.4, 2.44, 3, 5].map(shareAt), [1, 1, 1, 0.5, 0.5, 0.25, 0.25, 0, 0, 0]);
-    // A 10-minute mile is faster and exact; a 12-minute mile is not
-    assert.equal(shareAt(1609.344 / 600), 0);
-    assert.equal(shareAt(1609.344 / 720), 0.25);
-    // Whatever the radius was, reaching that pace zeroes it at once: no margin on top
-    for (const from of [1, 0.5, 0.25]) assert.equal(nextBlurShare(from, elevenMinuteMile + 0.001), 0, `from ${from}`);
-    // Never the other way: faster is never vaguer
-    for (let speed = 0, last = 1; speed < 3; speed += 0.05) {
-        assert.ok(shareAt(speed) <= last, `at ${speed}`);
-        last = shareAt(speed);
-    }
-});
-
-test('a hider who breaks into a run is exact within seconds, and stays so while they keep it up', () => {
-    const now = 1_000_000_000;
-    // Stood for a minute, then eight seconds at 3 m/s
-    const dash = [{ ...START, at: now - 70_000 }, { ...START, at: now - 10_000 }, ...walk(3, 8, now)];
-    const steady = hiderSpeed(dash, now);
-    const quick = hiderSpeed(dash, now, [BLUR.exact_window_ms]);
-    assert.ok(steady < BLUR.exact_mps, `the longer look back isn't there yet: ${steady}`);
-    assert.ok(Math.abs(quick - 3) < 0.05, `the last few seconds are: ${quick}`);
-    assert.equal(nextBlurShare(1, steady, quick), 0, 'which is enough to be exact');
-    // Holding the pace keeps it; easing a little under the line doesn't lose it at once
-    assert.equal(nextBlurShare(0, 2.3, 2.3), 0);
-    // Slowing to a walk does: the radius is then whatever the walk gives
-    assert.equal(nextBlurShare(0, 1.4, 1.4), 0.25);
-    // A walk is never exact, however long it lasts, and a few seconds of it don't even halve the radius
-    assert.equal(nextBlurShare(1, 1.5, 1.5), 0.25);
-    assert.equal(nextBlurShare(1, 0.4, 1.5), 1, 'the smaller steps go by the longer look back');
-    // Wobble on the spot: 8 m between two fixes is nothing like a run
-    const jump = [{ ...START, at: now - 60_000 }, { ...START, at: now - 7_000 }, { ...north(8), at: now }];
-    assert.ok(hiderSpeed(jump, now, [BLUR.exact_window_ms]) < BLUR.exact_mps / 2);
-});
-
-test('a speed hovering at a threshold does not flip the radius back and forth', () => {
-    // Reaching 0.61 m/s halves it
-    assert.equal(nextBlurShare(1, 0.6), 1);
-    assert.equal(nextBlurShare(1, 0.62), 0.5);
-    // And once halved, dipping just under doesn't undo it; clearly under does
-    assert.equal(nextBlurShare(0.5, 0.58), 0.5);
-    assert.equal(nextBlurShare(0.5, 0.5), 1);
-    // Exact is kept until clearly slower than the 11-minute mile
-    assert.equal(nextBlurShare(0.25, 2.4), 0.25);
-    assert.equal(nextBlurShare(0.25, 2.45), 0);
-    assert.equal(nextBlurShare(0, 2.2), 0);
-    assert.equal(nextBlurShare(0, 2.0), 0.25);
-    // A sudden stop goes straight to the full radius
-    assert.equal(nextBlurShare(0, 0), 1);
-});
-
 test('the point seekers get is always within the radius of the hider', () => {
     const random = seeded(7);
     for (let i = 0; i < 400; i++) {
-        const radius = [6.25, 12.5, 25, 100, 500][i % 5];
+        const radius = [20, 25, 50, 100, 500][i % 5];
         const position = { latitude: START.latitude + (random() - 0.5) * 0.02, longitude: START.longitude + (random() - 0.5) * 0.02 };
-        const first = blurredPosition(position, radius, null, random);
+        const first = blurredPosition(position, radius, { random });
         assert.equal(first.radius, radius);
         assert.ok(distanceMeters(position, first) <= radius, `fresh: ${distanceMeters(position, first)} of ${radius}`);
         // Wherever they go next, the circle they're given holds them
         const moved = east((random() - 0.5) * 3 * radius, north((random() - 0.5) * 3 * radius, position));
-        const next = blurredPosition(moved, radius, first, random);
+        const next = blurredPosition(moved, radius, { shown: first, random });
         assert.ok(distanceMeters(moved, next) <= radius, `moved: ${distanceMeters(moved, next)} of ${radius}`);
     }
 });
@@ -140,13 +53,13 @@ test('the hider may be anywhere in their circle, not only near its middle', () =
     const radius = 25;
     // Where the hider is, measured from the centre of the circle they were given
     const offsets = Array.from({ length: 4000 }, () => {
-        const circle = blurredPosition(START, radius, null, random);
+        const circle = blurredPosition(START, radius, { random });
         const northM = (START.latitude - circle.latitude) * METRES_PER_DEGREE;
         const eastM = (START.longitude - circle.longitude) * METRES_PER_DEGREE * Math.cos((START.latitude * Math.PI) / 180);
         return { out: Math.hypot(northM, eastM) / radius, eastM, northM };
     });
     const share = (test) => offsets.filter(test).length / offsets.length;
-    const reach = 1 / (1 + BLUR.margin);
+    const reach = 1 / (1 + BLUR_MARGIN);
     assert.ok(offsets.every((o) => o.out <= reach + 0.001), 'a new circle is put down with the hider inside the margin');
     assert.ok(Math.max(...offsets.map((o) => o.out)) > reach - 0.02, 'right up to it');
     // Evenly by area: a quarter of the time within half the reach, and so on
@@ -163,11 +76,11 @@ test('the hider may be anywhere in their circle, not only near its middle', () =
 
 test('a hider who stays put gives seekers one point, however their position wobbles', () => {
     const random = seeded(5);
-    const spot = blurredPosition(north(40), 100, null, random);
+    const spot = blurredPosition(north(40), 100, { random });
     const seen = new Set();
     for (let i = 0; i < 50; i++) {
         const wobbled = east(Math.sin(i) * 6, north(40 + Math.cos(i * 1.7) * 6));
-        const again = blurredPosition(wobbled, 100, spot, random);
+        const again = blurredPosition(wobbled, 100, { shown: spot, random });
         seen.add(`${again.latitude},${again.longitude}`);
     }
     assert.equal(seen.size, 1, 'nothing to average');
@@ -176,48 +89,195 @@ test('a hider who stays put gives seekers one point, however their position wobb
 
 test('only walking out of a circle gets a new one', () => {
     const random = seeded(9);
-    const circle = blurredPosition(START, 25, null, random);
+    const circle = blurredPosition(START, 25, { random });
     // Anywhere inside it, edge included: the same circle
     for (const bearing of [0, 45, 90, 135, 180, 225, 270, 315]) {
         const radians = (bearing * Math.PI) / 180;
         const nearEdge = east(Math.sin(radians) * 24.5, north(Math.cos(radians) * 24.5, circle));
-        assert.equal(blurredPosition(nearEdge, 25, circle, random), circle, `at ${bearing}°`);
+        assert.equal(blurredPosition(nearEdge, 25, { shown: circle, random }), circle, `at ${bearing}°`);
     }
     // Just outside: another, which holds them, with them back inside the margin
     const outside = north(26, circle);
-    const next = blurredPosition(outside, 25, circle, random);
+    const next = blurredPosition(outside, 25, { shown: circle, random });
     assert.notEqual(next, circle);
-    assert.ok(distanceMeters(outside, next) <= 25 / (1 + BLUR.margin) + 0.01);
+    assert.ok(distanceMeters(outside, next) <= 25 / (1 + BLUR_MARGIN) + 0.01);
     assert.ok(distanceMeters(next, circle) > 1, 'somewhere else');
 });
 
-test('a smaller circle lies inside the bigger one, and a bigger one holds the smaller', () => {
+test('a hider on the move is shown in circles of the one size, and no oftener than they walk out of them', () => {
     const random = seeded(11);
-    for (let i = 0; i < 300; i++) {
-        const [big, small] = [[100, 50], [50, 25], [25, 12.5], [25, 6.25], [100, 25]][i % 5];
-        // The hider anywhere in the big circle, its edge included
-        const centre = { latitude: START.latitude + (random() - 0.5) * 0.01, longitude: START.longitude + (random() - 0.5) * 0.01, radius: big };
-        const bearing = random() * 2 * Math.PI;
-        const out = (i % 7 === 0 ? 0.999 : Math.sqrt(random())) * big;
-        const hider = east(Math.sin(bearing) * out, north(Math.cos(bearing) * out, centre));
-
-        // Speeding up: the smaller circle is wholly inside the one already shown
-        const inner = blurredPosition(hider, small, centre, random);
-        assert.ok(distanceMeters(hider, inner) <= small + 0.01, `holds the hider: ${distanceMeters(hider, inner)} of ${small}`);
-        assert.ok(distanceMeters(inner, centre) + small <= big + 0.01, `inside the old one: ${distanceMeters(inner, centre)} + ${small} of ${big}`);
-
-        // Slowing down again: the bigger circle holds all of the smaller
-        const outer = blurredPosition(hider, big, inner, random);
-        assert.ok(distanceMeters(hider, outer) <= big + 0.01);
-        assert.ok(distanceMeters(outer, inner) + small <= big + 0.01, `holds the old one: ${distanceMeters(outer, inner)} + ${small} of ${big}`);
+    // 600 m north in a straight line, a fix every 3 m (a run, at one a second)
+    let circle = null;
+    let circles = 0;
+    for (let metres = 0; metres <= 600; metres += 3) {
+        const at = north(metres);
+        const next = blurredPosition(at, 25, { shown: circle, random });
+        assert.equal(next.radius, 25, 'the same size all the way');
+        assert.ok(distanceMeters(at, next) <= 25);
+        if (next !== circle) circles++;
+        circle = next;
     }
+    assert.ok(circles > 8 && circles < 80, `${circles} circles in 200 fixes`);
 });
 
 test('two hiders standing together are not shown at one point', () => {
     const random = seeded(13);
-    const a = blurredPosition(START, 25, null, random);
-    const b = blurredPosition(START, 25, null, random);
+    const a = blurredPosition(START, 25, { random });
+    const b = blurredPosition(START, 25, { random });
     assert.ok(distanceMeters(a, b) > 1);
+});
+
+// ---- What a seeker can work out about a hider who stands still ----
+
+// The circle the server shows for each fix in turn: { circles: the different ones, held }
+function shownFor(fixes, radius, { random, settle = true } = {}) {
+    let track = null;
+    const blur = { shown: null, before: [] };
+    for (const { at, ...fix } of fixes) {
+        track = settledPosition(track, fix, at);
+        const circle = blurredPosition(settle ? track : fix, radius, { ...blur, random });
+        if (!blur.before.includes(circle)) blur.before.push(circle);
+        blur.shown = circle;
+    }
+    return blur.before;
+}
+// What the phone of someone standing at START sends for `minutes`: GPS that
+// drifts and jitters, through the app's own steadying
+function standing(minutes, { accuracy, drift, jitter, overS }, random) {
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    const filter = createPositionFilter();
+    const keep = Math.exp(-2 / overS);
+    const push = drift * Math.sqrt(1 - keep * keep);
+    let [x, y] = [drift * gauss(), drift * gauss()];
+    return Array.from({ length: minutes * 30 }, (_, i) => {
+        x = keep * x + push * gauss();
+        y = keep * y + push * gauss();
+        const { latitude, longitude } = filter.update({ ...east(x + jitter * gauss(), north(y + jitter * gauss())), accuracy, timestamp: i * 2000 });
+        return { latitude, longitude, at: i * 2000 };
+    });
+}
+const SKIES = {
+    'open sky': { accuracy: 5, drift: 2, jitter: 1, overS: 120 },
+    street: { accuracy: 12, drift: 5, jitter: 3, overS: 90 },
+};
+const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+// The seeker's best guess: the middle of all the circles, which the hider is in every one of
+const guess = (circles) => ({
+    latitude: circles.reduce((sum, c) => sum + c.latitude, 0) / circles.length,
+    longitude: circles.reduce((sum, c) => sum + c.longitude, 0) / circles.length,
+});
+
+test('standing still for 20 minutes tells a seeker no more than the first circle did', () => {
+    // With one circle, half of all hiders are further from its middle than this
+    const oneCircle = Math.SQRT1_2 * (25 / (1 + BLUR_MARGIN));
+    for (const [name, sky] of Object.entries(SKIES)) {
+        const random = seeded(21);
+        const games = Array.from({ length: 250 }, () => standing(20, sky, random));
+        const off = games.map((fixes) => distanceMeters(guess(shownFor(fixes, 25, { random })), START));
+        assert.ok(median(off) > 0.8 * oneCircle, `${name}: guessed to ${median(off).toFixed(1)} m, ${oneCircle.toFixed(1)} from one circle`);
+        // Nor are some given away: a tenth are within a third of the way by luck alone
+        assert.ok(off.filter((m) => m < 5).length / off.length < 0.15, `${name}: ${off.filter((m) => m < 5).length} of ${off.length} guessed to 5 m`);
+        // The attack is a real one: without settling, a street's GPS gives them away
+        if (name === 'street') {
+            const plain = games.map((fixes) => distanceMeters(guess(shownFor(fixes, 25, { random, settle: false })), START));
+            assert.ok(median(plain) < median(off) - 2, `without settling: ${median(plain).toFixed(1)} m`);
+        }
+    }
+});
+
+test('a circle points nowhere: every direction and every part of it is as likely, and the last says nothing of the next', () => {
+    // With the randomness the server really uses, so the limits are ones chance passes about once in a million runs
+    const N = 40_000;
+    const reach = 25 / (1 + BLUR_MARGIN);
+    const points = Array.from({ length: N }, () => {
+        const c = blurredPosition(START, 25);
+        const [e, n] = [(c.longitude - START.longitude) * METRES_PER_DEGREE * Math.cos((START.latitude * Math.PI) / 180), (c.latitude - START.latitude) * METRES_PER_DEGREE];
+        return { share: Math.min(0.999999, (Math.hypot(e, n) / reach) ** 2), turn: (Math.atan2(e, n) / (2 * Math.PI) + 1) % 1 };
+    });
+    const chiSquare = (cells, count) => {
+        const seen = new Array(count).fill(0);
+        for (const cell of cells) seen[cell]++;
+        return seen.reduce((sum, n) => sum + (n - cells.length / count) ** 2 / (cells.length / count), 0);
+    };
+    // 99 degrees of freedom: chance goes over 180 about once in a million
+    const ten = (x) => Math.floor(x * 10);
+    const tests = {
+        'where in the circle': points.map((p) => ten(p.share) * 10 + ten(p.turn)),
+        'how far out, one circle to the next': points.slice(1).map((p, i) => ten(points[i].share) * 10 + ten(p.share)),
+        'which way, one circle to the next': points.slice(1).map((p, i) => ten(points[i].turn) * 10 + ten(p.turn)),
+    };
+    for (const [what, cells] of Object.entries(tests)) {
+        const x = chiSquare(cells, 100);
+        assert.ok(x < 185, `${what}: ${x.toFixed(0)}`);
+    }
+    // And the guess "the middle of it" isn't off to one side
+    assert.ok(distanceMeters(guess(Array.from({ length: N }, () => blurredPosition(START, 25))), START) < 0.5);
+});
+
+test('circles do not come from Math.random, which can be predicted', () => {
+    const real = Math.random;
+    Math.random = () => { throw new Error('Math.random was used'); };
+    try {
+        const circles = new Set(Array.from({ length: 1000 }, () => JSON.stringify(blurredPosition(START, 25))));
+        assert.equal(circles.size, 1000, 'never the same one twice');
+    } finally {
+        Math.random = real;
+    }
+});
+
+test('hiding in the same place again brings the same circle back', () => {
+    const random = seeded(17);
+    const blur = { shown: null, before: [] };
+    const show = (at) => {
+        blur.shown = blurredPosition(at, 25, { ...blur, random });
+        if (!blur.before.includes(blur.shown)) blur.before.push(blur.shown);
+        return blur.shown;
+    };
+    const home = show(START);
+    for (let i = 0; i < 30; i++) {
+        assert.notEqual(show(north(200)), home);
+        assert.equal(show(START), home, `visit ${i}`);
+    }
+    assert.equal(blur.before.length, 2);
+});
+
+test('a hider settles after half a minute in one place, and is followed at once when they move on', () => {
+    let track = null;
+    const at = (point, s) => (track = settledPosition(track, point, s * 1000));
+    for (let s = 0; s < 30; s += 2) assert.equal(at(START, s).settled, false);
+    assert.equal(at(START, 30).settled, true);
+    // A fix that wanders 15 m is the GPS, and hardly moves them
+    assert.ok(distanceMeters(at(north(15), 32), START) < 2);
+    // Walking: once 20 m from the average of where they were, they are wherever their phone says
+    let away = 0;
+    for (let s = 34, m = 3; m <= 60; s += 2, m += 3) {
+        const { settled } = at(north(m), s);
+        if (m >= SETTLE.leaves_m + 10) { assert.equal(settled, false, `${m} m`); assert.ok(distanceMeters(track, north(m)) < 0.01, `${m} m`); away++; }
+    }
+    assert.ok(away > 5);
+    // Having shifted by less than that, they are caught up with in minutes
+    track = null;
+    for (let s = 0; s <= 120; s += 2) at(START, s);
+    for (let s = 122; s <= 122 + 15 * 60; s += 2) at(north(15), s);
+    assert.ok(distanceMeters(track, north(15)) < 2, `${distanceMeters(track, north(15))}`);
+    // Across the line where longitude goes from 180 to -180
+    track = null;
+    for (let s = 0; s <= 60; s += 2) at({ latitude: 0, longitude: s % 4 ? 179.99999 : -179.99999 }, s);
+    assert.ok(distanceMeters(track, { latitude: 0, longitude: 180 }) < 3);
+});
+
+test('a hider wavering on the play area\'s edge is not given away by the flag for being out of it', () => {
+    const corner = (n, e) => east(e, north(n));
+    const fence = { points: [corner(0, -300), corner(0, 300), corner(-300, 300), corner(-300, -300)] }; // START is on its north edge
+    for (const first of [-2, 2]) {
+        let told = null;
+        const seen = new Set();
+        for (let i = 0; i < 60; i++) seen.add(told = seenOutOfBounds(fence, north(first * (-1) ** i + Math.sin(i)), told));
+        assert.equal(seen.size, 1, 'one answer, however they waver');
+    }
+    assert.equal(seenOutOfBounds(fence, north(6), false), true, 'clearly out is out');
+    assert.equal(seenOutOfBounds(fence, north(-6), true), false, 'and clearly back in is in');
+    assert.equal(seenOutOfBounds(null, START, null), false);
 });
 
 test('the phone marks a vague position as one, and the summary names the setting', () => {
@@ -226,7 +286,7 @@ test('the phone marks a vague position as one, and the summary names the setting
     assert.equal(formatHiderDistance(120.4, 0), '120\u202Fm');
     assert.equal(formatHiderDistance(120.4, undefined), '120\u202Fm', 'a server from before this');
     assert.equal(formatHiderDistance(null, 100), '—');
-    assert.equal(describeSettings({}).hiderBlur, 'Still hiders ±25\u202Fm');
-    assert.equal(describeSettings({ hider_blur_m: 250 }).hiderBlur, 'Still hiders ±250\u202Fm');
+    assert.equal(describeSettings({}).hiderBlur, 'Hiders ±25\u202Fm');
+    assert.equal(describeSettings({ hider_blur_m: 250 }).hiderBlur, 'Hiders ±250\u202Fm');
     assert.equal(describeSettings({ hider_blur_m: 0 }).hiderBlur, 'Exact hider positions');
 });

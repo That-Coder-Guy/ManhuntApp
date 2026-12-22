@@ -76,7 +76,7 @@ async function emitWithAck(socket, event, payload, timeoutMs = ACK_TIMEOUT_MS)
     return response;
 }
 
-const EMPTY_LOBBY = { phase: PHASE.LOBBY, hostId: null, settings: null, game: null, players: [], seekerInfo: null, jam: null };
+const EMPTY_LOBBY = { phase: PHASE.LOBBY, hostId: null, settings: null, game: null, players: [], seekerInfo: null, jam: null, tagCode: null };
 
 /**
  * The Socket.IO connection for one lobby: join or resume with a player token
@@ -99,7 +99,7 @@ function useLobbySocket(lobbyId, credentials, onJoined)
     const [avatars, setAvatars] = useState({});
     // The lobby's chat, oldest first (utils/chat.js)
     const [chat, setChat] = useState([]);
-    // The latest "someone was found" notice: { player_id, name, hiders_left, at }
+    // The latest "someone was found" notice: { player_id, name, seeker_id, hiders_left, at }
     const [foundNotice, setFoundNotice] = useState(null);
     // The latest "a hider started jamming" notice: { player_id, name, until, at }
     const [jamNotice, setJamNotice] = useState(null);
@@ -151,7 +151,9 @@ function useLobbySocket(lobbyId, credentials, onJoined)
                 // A hider's view of the seekers during a game (server/game.js seekerInfoFor)
                 seekerInfo: state.seeker_info ?? null,
                 // A hider's own jammer (server/game.js jamStatus)
-                jam: state.jam ?? null
+                jam: state.jam ?? null,
+                // A seeker's own code during a game, for a hider they catch to scan
+                tagCode: state.tag_code ?? null
             });
             if (Number.isFinite(state.server_time)) setClockOffset(state.server_time - Date.now());
             setLastSyncTime(Date.now());
@@ -275,11 +277,13 @@ function useLobbySocket(lobbyId, credentials, onJoined)
     const setAvatar = useCallback((avatar) => send('set-avatar', { avatar }), [send]);
     // Hand the server this phone's push subscription (see utils/push.js)
     const registerPush = useCallback((subscription) => send('push-subscribe', { subscription }), [send]);
-    // A hider a seeker reached: sends the phone's current position with it,
-    // and the server decides (it rejects with status 'too_far', 'head_start', …)
-    const declareFound = useCallback((location) => send('found', location
-        ? { latitude: location.latitude, longitude: location.longitude }
-        : {}), [send]);
+    // A hider a seeker caught: the code scanned off that seeker's phone, with
+    // this phone's current position, and the server decides (it rejects with
+    // status 'wrong_code', 'too_far', 'head_start', …)
+    const declareFound = useCallback((location, code) => send('found', {
+        code,
+        ...(location ? { latitude: location.latitude, longitude: location.longitude } : {})
+    }), [send]);
 
     // A message to everyone in the lobby; it comes back with the rest of the chat
     // With a picture ({ data: bytes, width, height }, see utils/chatImage.js),
@@ -296,6 +300,8 @@ function useLobbySocket(lobbyId, credentials, onJoined)
 
     // A hider's jammer: the server decides (it rejects with 'charging', 'jam_off', …)
     const startJam = useCallback(() => send('jam'), [send]);
+    // Where everyone went in the game just over ({ replay }); refused until it is
+    const getReplay = useCallback(() => send('get-replay'), [send]);
 
     // Refused by the server unless this player is the host
     const hostActions = useMemo(() => ({
@@ -315,7 +321,7 @@ function useLobbySocket(lobbyId, credentials, onJoined)
         try {
             await emitWithAck(socket, 'leave-lobby', {}, LEAVE_TIMEOUT_MS);
         } catch {
-            // Offline or no answer: the server expires the player after its grace period
+            // Offline or no answer: the server sees the player drop instead, and remembers them all the same
         } finally {
             socket?.disconnect();
         }
@@ -336,6 +342,7 @@ function useLobbySocket(lobbyId, credentials, onJoined)
         game: lobby.game,
         seekerInfo: lobby.seekerInfo,
         jam: lobby.jam,
+        tagCode: lobby.tagCode,
         avatars,
         chat,
         sendChat,
@@ -350,6 +357,7 @@ function useLobbySocket(lobbyId, credentials, onJoined)
         foundNotice,
         startJam,
         jamNotice,
+        getReplay,
         pushKey,
         registerPush,
         hostActions,

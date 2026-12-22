@@ -23,13 +23,16 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 
 import './index.css'
+import './new/new.css'
 import App from './App.jsx'
 import { initAppUpdates } from './utils/appUpdate.js'
 import { initInstallOffer } from './utils/install.js'
 import { initNoShakeUndo } from './utils/noShakeUndo.js'
 import { initAccessibility } from './utils/accessibility.js'
+import { initDesign } from './utils/design.js'
 
-// Text size and motion, as chosen in Settings, before anything is drawn
+// The design, text size and motion, as chosen in Settings, before anything is drawn
+initDesign()
 initAccessibility()
 // Offline support, and looking for new versions of the app
 initAppUpdates()

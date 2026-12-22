@@ -56,8 +56,8 @@ export function formatDistance(distance)
 
 /**
  * The distance to a hider as a seeker is shown it. When the server is only
- * giving the hider's whereabouts to within `uncertainty` metres (they are
- * slow or still), the distance is to the middle of that area: "≈ 120 m".
+ * giving the hider's whereabouts to within `uncertainty` metres (as the
+ * host chose), the distance is to the middle of that area: "≈ 120 m".
  */
 export function formatHiderDistance(distance, uncertainty)
 {

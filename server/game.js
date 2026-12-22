@@ -2,7 +2,9 @@
 // No I/O here, so everything is unit-testable. The polygon geometry is the
 // same module the app uses (shared/geofence.js), so both agree on "inside".
 
-const { polygonProblem, pointInPolygon } = require('../shared/geofence.js');
+const crypto = require('crypto');
+
+const { polygonProblem, pointInPolygon, nearestBoundaryPoint } = require('../shared/geofence.js');
 
 const PHASE = Object.freeze({
     LOBBY: 'lobby',     // pregame: players join, set profiles, host sets rules
@@ -64,10 +66,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     jam_enabled: true,
     jam_duration_s: 60,       // how long one jam lasts
     jam_charge_s: 15 * 60,    // how long a jam takes to charge: from the seekers' release, and after each jam
-    // How exactly seekers see a hider depends on how fast the hider moves. A
-    // still hider is only shown as somewhere within this many metres; the
-    // radius halves as their speed doubles, and faster than an 11-minute mile the
-    // position is exact. 0 = always exact.
+    // The radius, in metres, of the circle seekers see every hider in; 0 is
+    // exactly where they are
     hider_blur_m: 25,
 });
 
@@ -281,111 +281,45 @@ function seekerInfoFor(settings, hider, players, now)
     return { mode: 'distance', distance_m: nearest ? Math.round(nearest.distance) : null };
 }
 
-const MILE_M = 1609.344;
-
-// ---- How exactly seekers see a hider: the slower, the vaguer ----
+// ---- How exactly seekers see a hider ----
 //
-// The radius is inversely related to the hider's speed: the lobby's full
-// radius standing still, half of it at a stroll, a quarter at a walk, and
-// the exact position for anyone going faster than an 11-minute mile (a
-// jog). It moves in those steps, not smoothly, and what seekers get is the centre of a circle that
+// Every hider is shown as a circle of the lobby's one size (hider_blur_m),
+// standing still or running. What seekers get is the centre of a circle that
 // stays where it is, not a point near the hider, because anything that
-// shifted with the hider's true position could be averaged or extrapolated
-// back to it:
+// shifted with the hider's true position could be averaged back to it:
 //   - the circle is put down at random around the hider, so they may be
 //     anywhere in it, and while they stay in it its centre is all seekers
 //     ever see;
-//   - when the step changes, the new circle lies inside the old one (or
-//     round it), and a circle shown before is shown again if the hider is
-//     still in it, so going back and forth between steps tells no more
-//     than the smallest circle already shown;
-//   - only walking out of a circle gets a new one.
-const BLUR = Object.freeze({
-    // Speed is the net distance covered over each of these, and the lower of
-    // the two counts: sustained movement to become exact, a short stop to
-    // become vague again. GPS wobble on the spot covers almost no net distance
-    windows_ms: [15_000, 5_000],
-    // An 11-minute mile, in metres a second (2.44): the owner's line. Anyone
-    // going faster is shown exactly
-    exact_mps: MILE_M / (11 * 60),
-    // That pace is judged over this alone, so a hider who breaks into a run
-    // is exact within seconds, not after the longer window above. Nothing
-    // standing still reads as a run: wobble can pass for a stroll over a
-    // few seconds (which is why the smaller steps wait), never for this
-    exact_window_ms: 6_000,
-    // [at or above this speed, share of the lobby's radius], fastest first:
-    // the radius halves each time the speed doubles (1.22 and 0.61 m/s)
-    steps: [[MILE_M / (11 * 60) / 2, 1 / 4], [MILE_M / (11 * 60) / 4, 1 / 2], [0, 1]],
-    // Reaching a threshold counts at once. Going back needs the speed to
-    // fall this far under it, so a speed hovering at one doesn't flip the
-    // circle back and forth
-    hysteresis: 0.15,
-    // A new circle is put down so the hider starts at least this share of
-    // the radius inside it: standing where it was put down, a little GPS
-    // wobble doesn't carry them straight out of it again
-    margin: 0.15,
+//   - only leaving it gets another: one they were shown in before, if they
+//     are back in it, or else a new one.
+//
+// Every new circle is a clue, since the hider is in all of them, so someone
+// standing still must not get new ones. GPS is what would give them: it
+// wanders by metres on a phone that doesn't move, and near a circle's edge
+// that is in and out all the time. So a hider who has settled somewhere is
+// judged by the average of their fixes there, until one is too far from it
+// to be anything but moving (settledPosition).
+
+// A new circle is put down so the hider starts at least this share of the
+// radius inside it, for the same reason
+const BLUR_MARGIN = 0.15;
+
+const SETTLE = Object.freeze({
+    // Settled: this long without getting this far from where it began
+    after_ms: 30_000,
+    within_m: 10,
+    // Moving again: a fix this far from where they settled. A street's GPS
+    // seldom wanders that far; someone walking has gone it in 15 seconds
+    leaves_m: 20,
+    // The average goes back about this long, so that someone who shifts by
+    // less than that is still followed, in minutes
+    memory_ms: 5 * 60_000,
 });
-// How long a hider's past positions are kept, to work their speed out
-const FIX_HISTORY_MS = Math.max(...BLUR.windows_ms) + 15_000;
 
-/** The last position at or before `time`, from fixes in the order they came; null if there's none */
-function positionAt(fixes, time)
-{
-    let found = null;
-    for (const fix of fixes)
-    {
-        if (fix.at > time) break;
-        found = fix;
-    }
-    return found;
-}
-
-/**
- * How fast a hider is going, in metres a second, from their recent fixes
- * ([{ latitude, longitude, at }], oldest first). Someone with no history yet,
- * or who has stopped reporting, counts as standing still.
- */
-function hiderSpeed(fixes, now, windows = BLUR.windows_ms)
-{
-    const latest = fixes[fixes.length - 1];
-    if (!latest) return 0;
-    let slowest = Infinity;
-    for (const windowMs of windows)
-    {
-        const before = positionAt(fixes, now - windowMs);
-        if (!before) return 0;
-        // Over the time since that fix, not the window's length: fixes come
-        // every couple of seconds, and the one found may be older than the
-        // window is long
-        slowest = Math.min(slowest, distanceMeters(before, latest) / ((now - before.at) / 1000));
-    }
-    return slowest;
-}
-
-// The share of the lobby's radius that goes with a speed: 0 is exact
-function blurShareAt(speed)
-{
-    if (speed >= BLUR.exact_mps) return 0;
-    return BLUR.steps.find(([from]) => speed >= from)[1];
-}
-
-/**
- * The share to use now, given the one in use (null: none yet). It moves to a
- * more exact step as soon as the speed reaches the threshold (faster than an
- * 11-minute mile is exact, without a margin on top), and back to a vaguer
- * one only once the speed is clearly under it. `quick` is the speed over
- * the last few seconds alone (BLUR.exact_window_ms): at the exact pace it
- * is enough by itself, and keeps a hider exact while they hold it.
- */
-function nextBlurShare(previous, speed, quick = speed)
-{
-    if (quick >= BLUR.exact_mps) return 0;
-    if (previous === 0 && quick * (1 + BLUR.hysteresis) >= BLUR.exact_mps) return 0;
-    const reached = blurShareAt(speed);
-    if (previous == null || reached < previous) return reached;
-    const ifFaster = blurShareAt(speed * (1 + BLUR.hysteresis));
-    return ifFaster > previous ? ifFaster : previous;
-}
+// Circles must not be predictable, by someone who has seen many of them
+// either: so not Math.random, whose next numbers follow from its last ones
+const RANDOM_STEPS = 2 ** 48 - 1;
+const secureRandom = () => crypto.randomInt(RANDOM_STEPS) / RANDOM_STEPS;
 
 const METRES_PER_DEGREE = (Math.PI / 180) * EARTH_RADIUS_M;
 
@@ -399,45 +333,54 @@ function offsetBy(point, east, north)
 }
 
 /**
+ * Follow a player's fixes to tell standing still from moving. `track` is
+ * what this returned for the fix before (null: none). In the one it returns,
+ * { latitude, longitude } is where to take them to be: the fix itself while
+ * they move, and once they have settled the average of their fixes there.
+ */
+function settledPosition(track, { latitude, longitude }, now)
+{
+    const fix = { latitude, longitude };
+    const begin = () => ({ ...fix, settled: false, from: fix, mean: fix, since: now, last: now });
+    if (!track) return begin();
+    if (track.settled ? distanceMeters(fix, track.mean) >= SETTLE.leaves_m : distanceMeters(fix, track.from) >= SETTLE.within_m) return begin();
+
+    // Each fix counts for the time since the last, so that one on its own
+    // after a silence isn't outvoted by a burst before it
+    const weight = Math.min(1, (now - track.last) / Math.min(SETTLE.memory_ms, Math.max(1, now - track.since)));
+    // (the short way round, where longitude goes from 180 to -180)
+    const east = ((longitude - track.mean.longitude + 540) % 360) - 180;
+    const mean = {
+        latitude: track.mean.latitude + weight * (latitude - track.mean.latitude),
+        longitude: track.mean.longitude + weight * east,
+    };
+    const settled = track.settled || now - track.since >= SETTLE.after_ms;
+    return { ...(settled ? mean : fix), settled, from: track.from, mean, since: track.since, last: now };
+}
+
+/**
  * The circle a hider is shown in: { latitude, longitude, radius }, its
  * centre and how far from it they may be. `shown` is the circle shown last
- * (null: none). `random` gives numbers in [0, 1), like Math.random.
+ * (null: none), and `before` all those of this game. `random` gives numbers
+ * in [0, 1), like Math.random.
  *
- * While the hider is inside a circle of this radius, it stays. Otherwise a
- * new one is put down at random around them: evenly, so that they are as
- * likely to be in one part of it as another, anywhere up to its edge less
- * the margin. If the radius has changed and they are still inside the old
- * circle, the new one lies wholly inside it (smaller) or holds all of it
- * (larger), so seekers learn nothing from laying one over the other. The
- * hider is always within `radiusM` of the centre returned.
+ * While the hider is inside the circle, it stays. If they are inside one
+ * from before, that one is back: hiding in the same place twice tells no
+ * more than hiding there once. Otherwise a new one is put
+ * down at random around them: evenly, so that they are as likely to be in
+ * one part of it as another, anywhere up to its edge less the margin.
  */
-function blurredPosition(position, radiusM, shown = null, random = Math.random)
+function blurredPosition(position, radiusM, { shown = null, before = [], random = secureRandom } = {})
 {
-    const inside = shown ? distanceMeters(position, shown) <= shown.radius : false;
-    if (inside && shown.radius === radiusM) return shown;
+    const holds = (circle) => circle?.radius === radiusM && distanceMeters(position, circle) <= radiusM;
+    if (holds(shown)) return shown;
+    const again = before.find(holds);
+    if (again) return again;
 
-    const reach = radiusM / (1 + BLUR.margin);
-    // How far the new centre may be from the old for one circle to lie inside the other
-    const leeway = inside ? Math.abs(shown.radius - radiusM) : Infinity;
-    for (let attempt = 0; attempt < 60; attempt++)
-    {
-        // Evenly over the disc: the square root spreads points by area
-        const distance = reach * Math.sqrt(random());
-        const bearing = 2 * Math.PI * random();
-        const centre = offsetBy(position, Math.sin(bearing) * distance, Math.cos(bearing) * distance);
-        if (leeway === Infinity || distanceMeters(centre, shown) <= leeway) return { ...centre, radius: radiusM };
-    }
-    // No room found at random (the hider is at the old circle's very edge).
-    // Larger: centred where the old one was. Smaller: as near the hider as
-    // staying inside the old one allows, which still holds them
-    if (radiusM > shown.radius) return { latitude: shown.latitude, longitude: shown.longitude, radius: radiusM };
-    const out = distanceMeters(position, shown);
-    const along = out > 0 ? Math.min(1, leeway / out) : 0;
-    return {
-        latitude: shown.latitude + (position.latitude - shown.latitude) * along,
-        longitude: shown.longitude + (position.longitude - shown.longitude) * along,
-        radius: radiusM,
-    };
+    // Evenly over the disc: the square root spreads points by area
+    const distance = (radiusM / (1 + BLUR_MARGIN)) * Math.sqrt(random());
+    const bearing = 2 * Math.PI * random();
+    return { ...offsetBy(position, Math.sin(bearing) * distance, Math.cos(bearing) * distance), radius: radiusM };
 }
 
 /** True when a player with a known position is outside the play area */
@@ -445,6 +388,22 @@ function isOutOfBounds(geofence, player)
 {
     if (!geofence || player.latitude == null || player.longitude == null) return false;
     return !pointInPolygon(player, geofence.points);
+}
+
+// How far over the play area's edge a hider has to be for seekers to be told
+const EDGE_M = 5;
+
+/**
+ * The same, as seekers are told it of a hider shown in a circle. `was` is
+ * what they were told last (null: nothing yet), which stands until the hider
+ * is clearly over the edge: one whose position wavers across it would
+ * otherwise be given away as standing on that line.
+ */
+function seenOutOfBounds(geofence, player, was = null)
+{
+    const out = isOutOfBounds(geofence, player);
+    if (was === null || out === was || !geofence) return out;
+    return nearestBoundaryPoint(player, geofence.points).distance >= EDGE_M ? out : was;
 }
 
 /**
@@ -540,6 +499,76 @@ function cleanChatImage(image)
     return { bytes, type, width, height };
 }
 
+// ---- The replay of a game ----
+//
+// Where everyone went, kept for the round and shown when it is over. One
+// track for each player: { name, sides, jams, points }, with every time in
+// milliseconds from the start of the game.
+//   points  [[at, latitude, longitude]], oldest first
+//   sides   [[at, is_seeker]]: the side they were on from then
+//   jams    [[from, until]]: when their jammer ran
+// These are real positions, hiders' included. They leave the server only
+// once the game has ended (server.js `get-replay`).
+
+const REPLAY = Object.freeze({
+    // A fix this near the last one kept isn't kept: someone standing still
+    // adds nothing to their track
+    move_m: 3,
+    // The most points kept for one player. A track that gets there loses
+    // every other point, so a long game is kept whole, a little more coarsely
+    max_points: 1500,
+});
+
+// To 0.1 m: what a phone knows, in a third fewer characters
+const sixPlaces = (degrees) => Math.round(degrees * 1e6) / 1e6;
+
+/** A track for someone who is on `isSeeker`'s side from `at` */
+function newTrack(name, isSeeker, at)
+{
+    return { name, sides: [[at, isSeeker]], jams: [], points: [], waiting: null };
+}
+
+/** Add a fix to a track. `at` is in milliseconds from the start of the game */
+function recordFix(track, { latitude, longitude }, at)
+{
+    const point = [at, sixPlaces(latitude), sixPlaces(longitude)];
+    const last = track.points[track.points.length - 1];
+    const here = { latitude: point[1], longitude: point[2] };
+    if (last && distanceMeters({ latitude: last[1], longitude: last[2] }, here) < REPLAY.move_m)
+    {
+        // Still about where they were: remember only the latest such fix
+        track.waiting = point;
+        return;
+    }
+    // That one goes in first, now that they have moved on: it says how long
+    // they stayed, so the replay doesn't have them drifting off all the while
+    if (track.waiting) track.points.push(track.waiting);
+    track.waiting = null;
+    track.points.push(point);
+    if (track.points.length > REPLAY.max_points)
+    {
+        track.points = track.points.filter((one, index, all) => index % 2 === 0 || index === all.length - 1);
+    }
+}
+
+/** Note which side a track's player is on from `at`, if that is a change */
+function recordSide(track, isSeeker, at)
+{
+    if (track.sides[track.sides.length - 1][1] !== isSeeker) track.sides.push([at, isSeeker]);
+}
+
+/** A track as it is sent to phones: `player_id` with it, and its last fix */
+function trackForReplay(playerId, track)
+{
+    return {
+        player_id: playerId,
+        name: track.name,
+        sides: track.sides,
+        jams: track.jams,
+        points: track.waiting ? [...track.points, track.waiting] : track.points,
+    };
+}
+
 /** A small profile picture as a base64 data URL, or null to clear it */
 function isValidAvatar(avatar)
 {
@@ -551,8 +580,9 @@ function isValidAvatar(avatar)
 
 module.exports = {
     PHASE, LIMITS, DEFAULT_SETTINGS, SEEKER_INFO_MODES, applySettings, pickSeekers, playersNeeded,
-    isOutOfBounds, isValidAvatar, distanceMeters,
+    isOutOfBounds, seenOutOfBounds, isValidAvatar, distanceMeters,
     nearestSeeker, seekerInfoFor, jamStatus, isJamming,
-    BLUR, FIX_HISTORY_MS, hiderSpeed, nextBlurShare, blurredPosition, cleanChatText, cleanChatImage,
-    CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage, CHAT_REACTIONS, withReaction
+    BLUR_MARGIN, SETTLE, blurredPosition, settledPosition, cleanChatText, cleanChatImage,
+    CHAT_CHANNELS, chatSide, cleanChatChannel, seesChatMessage, CHAT_REACTIONS, withReaction,
+    REPLAY, newTrack, recordFix, recordSide, trackForReplay
 };

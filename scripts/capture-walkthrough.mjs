@@ -13,16 +13,21 @@
  * install chromium). Map tiles come from OpenStreetMap; set STUB_TILES=1 to
  * draw a stand-in street map instead (for machines that can't reach it).
  * Pass --no-build to reuse an existing dist/.
+ *
+ * --design=new captures the new design (Settings › Appearance) instead, into
+ * docs/walkthrough/new/. For looking at other phones: CAPTURE_SIZE=320x568,
+ * CAPTURE_TEXT=larger, and CAPTURE_OUT for where the images go.
  */
 
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'docs', 'walkthrough');
+const NEW_DESIGN = process.argv.includes('--design=new');
+const OUT = process.env.CAPTURE_OUT ? path.resolve(process.env.CAPTURE_OUT) : path.join(ROOT, 'docs', 'walkthrough', ...(NEW_DESIGN ? ['new'] : []));
 const require = createRequire(import.meta.url);
 
 async function loadPlaywright()
@@ -53,11 +58,13 @@ await new Promise((resolve) => game.server.listen(0, '127.0.0.1', resolve));
 const BASE = `http://127.0.0.1:${game.server.address().port}`;
 console.log(`▸ App running at ${BASE}`);
 
-rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
+// Only the images made here: the new design's are in a folder of their own inside
+for (const file of readdirSync(OUT)) if (file.endsWith('.png')) rmSync(path.join(OUT, file));
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const [width, height] = (process.env.CAPTURE_SIZE ?? '390x844').split('x').map(Number);
+const PHONE = { viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const shots = [];
 
@@ -213,12 +220,38 @@ async function phone(location, { hostKey, lobbyId, reducedMotion } = {})
             await route.fulfill({ status: 200, contentType: 'image/png', body: await stubTile(z, x, y) });
         });
     }
+    await context.addInitScript(([design, text]) =>
+    {
+        try
+        {
+            localStorage.setItem('manhunt.design', design);
+            if (text) localStorage.setItem(text[0], text[1]);
+        }
+        catch { /* a page with no storage */ }
+    }, [NEW_DESIGN ? 'new' : 'classic', process.env.CAPTURE_TEXT ? ['manhunt.textSize', process.env.CAPTURE_TEXT] : null]);
     await context.addInitScript(() =>
     {
         Object.defineProperty(navigator, 'wakeLock', {
             value: { request: async () => ({ addEventListener() {}, release: async () => {} }) }
         });
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+        // The camera sees whatever picture is in __cameraSees (a seeker's code)
+        navigator.mediaDevices.getUserMedia = async () =>
+        {
+            const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 });
+            const context = canvas.getContext('2d');
+            const stream = canvas.captureStream(10);
+            const picture = new Image();
+            const timer = setInterval(() =>
+            {
+                if (stream.getTracks().every((track) => track.readyState === 'ended')) return clearInterval(timer);
+                if (window.__cameraSees && picture.src !== window.__cameraSees) picture.src = window.__cameraSees;
+                context.fillStyle = '#666';
+                context.fillRect(0, 0, 480, 480);
+                if (picture.naturalWidth) context.drawImage(picture, 110, 110, 260, 260);
+            }, 100);
+            return stream;
+        };
         // Desktop Chromium exposes iOS's motion permission gate; phones that matter don't
         if (window.DeviceOrientationEvent) Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { value: undefined });
     });
@@ -367,6 +400,7 @@ try {
     await pause(5000);
     await shot(theo.page, '09-seeker');
     await theo.page.locator('[data-testid="target-card"]', { hasText: 'Priya' }).click();
+    await theo.page.waitForSelector('[data-testid="compass-dial"]');
     await theo.page.evaluate(() =>
     {
         for (let i = 0; i < 40; i++)
@@ -384,9 +418,7 @@ try {
     await pause(500);
     // Theo gets within the found range of Maya: her Found button unlocks
     await move(players.find((p) => p.page === theo.page), at(0.00025, 0.00015));
-    await maya.page.waitForFunction(() => /away$/.test(document.querySelector('[data-testid="found-hint"]')?.innerText || '')
-        && /m away/.test(document.querySelector('[data-testid="found-hint"]').innerText)
-        && !/Nearest/.test(document.querySelector('[data-testid="found-hint"]').innerText), null, { timeout: 15000 });
+    await maya.page.waitForSelector('[data-testid="found-btn"]:not(.button-disabled):not([disabled])');
     await shot(maya.page, '11-hider');
     await sam.page.waitForSelector('[data-testid="out-of-bounds"]');
     await shot(sam.page, '12-outside');
@@ -405,8 +437,8 @@ try {
     await shot(jordan.page, '14-offline');
     await jordan.context.setOffline(false);
 
-    // 9. Each hider is caught: they walk up to Theo and tap "I've been found";
-    // the last one found ends the round for everyone
+    // 9. Each hider is caught: they walk up to Theo, tap "I've been
+    // found" and scan his code; the last one found ends the round for everyone
     for (const hider of [priya, sam, maya])
     {
         await move(players.find((p) => p.page === hider.page), at(0.00033, 0.0002));
@@ -415,9 +447,13 @@ try {
             const button = document.querySelector('[data-testid="found-btn"]');
             return button && !button.classList.contains('button-disabled');
         }, null, { timeout: 20000 });
+        // Theo shows his code, and the hider's camera is on it
+        await theo.page.locator('[data-testid="tag-btn"]').click();
+        const code = theo.page.locator('ion-modal.show-modal [data-testid="tag-code-img"]');
+        await code.waitFor();
+        const picture = await code.getAttribute('src');
+        await hider.page.evaluate((src) => { window.__cameraSees = src; }, picture);
         await hider.page.locator('[data-testid="found-btn"]').click();
-        await hider.page.waitForSelector('ion-alert.found-alert');
-        await hider.page.locator('ion-alert.found-alert button:has-text("I’ve been found")').click();
         await hider.page.waitForFunction(() => document.querySelector('[data-testid="game-role"]')?.innerText === 'Seeker'
             || document.querySelector('[data-phase="ended"]'), null, { timeout: 10000 });
         await pause(1200);
@@ -425,6 +461,25 @@ try {
     await maya.page.waitForSelector('[data-phase="ended"]');
     await pause(4000); // let the "found" notice fade
     await shot(maya.page, '15-game-over');
+
+    // 10. Behind the results, the replay: stopped between the first find and
+    // the second, with one hider turned seeker and the others still on their way
+    await maya.page.locator('[data-testid="replay-row"]').click();
+    await maya.page.waitForFunction(() => document.querySelectorAll('[data-testid="replay-pin"]').length >= 4, null, { timeout: 10000 });
+    await pause(600);
+    if (await maya.page.locator('[data-testid="replay-play"]').getAttribute('aria-pressed') === 'true')
+    {
+        await maya.page.locator('[data-testid="replay-play"]').click();
+    }
+    await maya.page.locator('[data-testid="replay-slider"]').evaluate((input) =>
+    {
+        const finds = [...document.querySelectorAll('.replay-mark--found')].map((mark) => parseFloat(mark.style.left) / 100);
+        const share = finds.length >= 2 ? finds[0] + (finds[1] - finds[0]) * 0.8 : 0.9;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(Number(input.max) * share));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await pause(900);
+    await shot(maya.page, '16-replay');
 
     // Hero: three phones side by side
     const hero = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });

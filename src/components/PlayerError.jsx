@@ -5,7 +5,9 @@ import {
 } from '@ionic/react';
 import { lobbyPath } from '../utils/lobbyLink';
 
-// The player's spot in the lobby is gone: it expired, or the host removed them
+// The player's spot in the lobby is gone: the round they dropped out of ended
+// without them, or the host removed them. (Anyone the server still remembers
+// is put straight back, and never sees this)
 function PlayerError({ lobbyId, kicked = false })
 {
     const navigate = useNavigate();
@@ -22,7 +24,7 @@ function PlayerError({ lobbyId, kicked = false })
                             <p>
                                 {kicked
                                     ? 'The host removed you from this lobby.'
-                                    : 'You were away too long, so the lobby let your spot go. Rejoin to keep playing.'}
+                                    : 'Your spot expired or the host removed you. Rejoin as a new player here or from Home.'}
                             </p>
                             {!kicked && (
                                 <IonButton

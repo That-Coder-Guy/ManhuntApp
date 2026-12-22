@@ -273,7 +273,7 @@ extension GameWebModel: WKNavigationDelegate {
         if navigationResponse.isForMainFrame,
            let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode, status >= 400 {
             resetPageState()
-            phase = .failed("The server answered with an error (\(status))")
+            phase = .failed("Server error (\(status))")
             return decisionHandler(.cancel)
         }
         decisionHandler(.allow)

@@ -4,20 +4,20 @@
 
     <!-- The server can't be reached -->
     <string name="problem_title">Can\'t reach the server</string>
-    <string name="problem_http">The server answered with an error (%1$d)</string>
-    <string name="problem_not_manhunt">Something else is answering at this address now</string>
+    <string name="problem_http">Server error (%1$d)</string>
+    <string name="problem_not_manhunt">This address no longer serves Manhunt</string>
     <string name="problem_retry">Try again</string>
 
     <!-- Sending the player to Android's Settings for a blocked permission -->
-    <string name="phone_settings_title">Allow it in Settings</string>
-    <string name="phone_settings_message">Android only lets a blocked permission be allowed in Settings.\n\nUnder Permissions, Manhunt needs:\n• Location: Allow only while using the app, with Use precise location on\n\nAnd if you want them:\n• Notifications: when players are found\n• Camera: for scanning join codes</string>
+    <string name="phone_settings_title">Manhunt permissions</string>
+    <string name="phone_settings_message">Under Permissions, select Location. Choose Allow only while using the app and turn on Use precise location.\n\nOptional permissions\n• Notifications for tags and rejoin reminders\n• Camera for invites and tags</string>
     <string name="phone_settings_open">Open settings</string>
     <string name="phone_settings_not_now">Not now</string>
 
     <!-- Notifications -->
     <string name="lobby_notification_title">In a lobby</string>
     <string name="game_notification_title">Game in progress</string>
-    <string name="game_notification_text">Manhunt stays connected until you leave</string>
+    <string name="game_notification_text">Manhunt runs in the background until you leave</string>
     <string name="channel_game">In a lobby or game</string>
     <string name="channel_found">Players found</string>
 

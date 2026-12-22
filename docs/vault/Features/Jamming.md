@@ -32,6 +32,7 @@ Under **Hiders** in the game settings sheet ([[Game settings]]; until 2026-12-06
 - **Fellow hiders** lose her from their map too, as they get exactly what the seekers get ([[Hider map]]).
 - **Being found** ends a jam at once. A hider made a seeker and back, or one who joins part-way through, starts charging from that moment.
 - Finding, the found range and what hiders see of the seekers ([[Hider seeker info]], [[Found mechanic]]) all use real positions and aren't affected.
+- **After the game** the [[Match replay]] shows where a jamming hider went, drawn as a dashed outline while the jam ran. Nobody is given that until the game is over.
 
 ## Enforced on the server
 - Vanishing is the server's doing: while a jam runs, the copy of the lobby state that everyone else gets has no position for that hider, real, vague or old, and none of what goes with one (its age, its radius, the inside/outside-the-play-area flag): only `jammed_until` (`publicPlayerData` in `server/server.js`). A seeker's phone has nothing to show, whatever it does. The server test checks that neither her old position nor her new one appears anywhere in what a seeker is sent.

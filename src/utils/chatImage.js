@@ -20,7 +20,7 @@ const SHRINK = 0.8;
 const QUALITIES = [0.6, 0.45, 0.3];
 const TYPES = ['image/webp', 'image/jpeg'];
 
-const UNREADABLE = "That picture couldn't be opened. Try a JPEG or PNG.";
+const UNREADABLE = "Can’t open picture. Try JPEG or PNG.";
 
 /** The size a picture is drawn at: its own shape, with the longer side no more than `maxSide` */
 export function fitWithin(width, height, maxSide)
@@ -85,7 +85,7 @@ export async function compressChatImage(file)
                 if (blob?.type === candidate) { type = candidate; break; }
                 blob = null;
             }
-            if (!blob) throw new Error("This browser can't prepare pictures for the chat.");
+            if (!blob) throw new Error("This browser can’t process chat pictures.");
             if (!smallest || blob.size < smallest.blob.size) smallest = { blob, type, width, height };
             if (blob.size <= TARGET_BYTES) return smallest;
         }
@@ -93,5 +93,5 @@ export async function compressChatImage(file)
     }
 
     if (smallest.blob.size <= CHAT_IMAGE_MAX_BYTES) return smallest;
-    throw new Error('That picture is too detailed to send. Try another one.');
+    throw new Error('Picture too large. Choose another.');
 }

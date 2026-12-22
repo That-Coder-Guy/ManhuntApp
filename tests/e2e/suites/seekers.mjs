@@ -1,5 +1,5 @@
 // Nobody picks a side: the host sets how many seek, and the game picks them at random when it starts
-import { SHOT, createLobby, join } from '../lib/helpers.mjs';
+import { SHOT, createLobby, join, openPlayers } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 const browser = await chromium.launch();
@@ -37,7 +37,7 @@ const maya = await join(browser, id, { latitude: 39.1903, longitude: -96.58 }, {
 check(await hintIs(hank.page, /1 seeker will be picked at random/), 'with two, the host is told one will be picked', await hint(hank.page));
 check(!(await startDisabled(hank.page)), 'and can start');
 check(/1 seeker will be picked at random/.test(await hint(maya.page)), 'a guest is told too', await hint(maya.page));
-check(/Waiting for Hank to start the game/.test(await text(maya.page, '[data-testid="waiting-for-host"]')), 'under who they are waiting for');
+check(/Waiting for Hank to start/.test(await text(maya.page, '[data-testid="waiting-for-host"]')), 'under who they are waiting for');
 check(!/Seeker|Hider/.test(await listed(hank.page)), 'nobody in the list has a side yet', await listed(hank.page));
 await hank.page.screenshot({ path: `${SHOT}/seekers-lobby-host.png` });
 await maya.page.screenshot({ path: `${SHOT}/seekers-lobby-guest.png` });
@@ -97,7 +97,7 @@ const hiders = [...roles].filter(([, side]) => side === 'Hider').map(([name]) =>
 check(seekers.length === 2 && hiders.length === 1, 'two phones are seekers and one is a hider', JSON.stringify([...roles]));
 for (const [name, page] of phones) {
   const told = await toasts(page);
-  const wanted = roles.get(name) === 'Seeker' ? /You were picked to seek/ : /You’re hiding/;
+  const wanted = roles.get(name) === 'Seeker' ? /You’re a seeker/ : /You’re a hider/;
   check(told.some((message) => wanted.test(message)), `${name} is told which side they are on`, JSON.stringify(told));
 }
 const hider = phones.find(([name]) => name === hiders[0])?.[1] ?? priya.page;
@@ -108,7 +108,7 @@ await seeker.screenshot({ path: `${SHOT}/seekers-picked-seeker.png` });
 await hider.screenshot({ path: `${SHOT}/seekers-picked-hider.png` });
 
 // In the game the list says who is who, and the host can move a player across
-await hank.page.locator('[data-testid="players-btn"]').click();
+await openPlayers(hank.page);
 await hank.page.waitForSelector('ion-modal.show-modal [data-testid="lobby-players"]');
 const inGame = (await text(hank.page, 'ion-modal.show-modal [data-testid="lobby-players"]')).replace(/\s+/g, ' ');
 check((inGame.match(/Seeker/g) ?? []).length === 2 && (inGame.match(/Hider/g) ?? []).length === 1, 'the player list now shows the sides', inGame);

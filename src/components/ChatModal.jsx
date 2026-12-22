@@ -20,7 +20,7 @@ function ChatPicture({ lobbyId, image, from, onOpen })
     const [failed, setFailed] = useState(false);
     if (image.gone || failed)
     {
-        return <p className="chat-image-gone" data-testid="chat-image-gone">Picture no longer kept</p>;
+        return <p className="chat-image-gone" data-testid="chat-image-gone">Picture unavailable</p>;
     }
     const src = chatImageUrl(lobbyId, image.id);
     // Sized here, from the numbers, not by the picture once it has loaded.
@@ -39,7 +39,7 @@ function ChatPicture({ lobbyId, image, from, onOpen })
                 className="chat-image"
                 style={{ aspectRatio: `${image.width} / ${image.height}` }}
                 data-testid="chat-image"
-                aria-label={`Open the picture from ${from}`}
+                aria-label={`Open picture from ${from}`}
                 onClick={() => onOpen({ src, from, width: image.width, height: image.height })}
             >
                 <img src={src} width={image.width} height={image.height} alt="" loading="lazy" onError={() => setFailed(true)} />
@@ -50,8 +50,8 @@ function ChatPicture({ lobbyId, image, from, onOpen })
 
 // What each chat is called, and who reads it
 const SIDES = {
-    seekers: { name: 'Seekers', them: 'the seekers', only: 'Only the seekers see what’s written here.' },
-    hiders: { name: 'Hiders', them: 'the hiders', only: 'Only the hiders see what’s written here.' }
+    seekers: { name: 'Seekers', them: 'the seekers', only: 'Only seekers see this chat.' },
+    hiders: { name: 'Hiders', them: 'the hiders', only: 'Only hiders see this chat.' }
 };
 
 /**
@@ -188,8 +188,8 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
             await reactChat(message.id, ownReaction(message, selfId) === emoji ? null : emoji);
         } catch (err) {
             setError(err.status === 'network_error'
-                ? "Couldn't reach the server. Check your connection and try again."
-                : err.message || 'That reaction didn’t go through. Try again.');
+                ? "Can’t reach the server. Check your connection."
+                : err.message || 'Reaction failed. Try again.');
         }
     }
 
@@ -228,7 +228,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
             const prepared = await compressChatImage(file);
             setPicture({ ...prepared, url: URL.createObjectURL(prepared.blob) });
         } catch (err) {
-            setError(err.message || "That picture couldn't be used. Try another one.");
+            setError(err.message || "Can’t use this picture. Choose another.");
         } finally {
             setIsPreparing(false);
         }
@@ -249,8 +249,8 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
             setReplyId(null);
         } catch (err) {
             setError(err.status === 'network_error'
-                ? "Couldn't reach the server. Check your connection and try again."
-                : err.message || 'That didn’t send. Try again.');
+                ? "Can’t reach the server. Check your connection."
+                : err.message || 'Message not sent. Try again.');
         } finally {
             setIsSending(false);
         }
@@ -293,7 +293,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
             <IonContent ref={contentRef} className="ion-padding chat-content" onClick={tapConversation}>
                 {messages.length === 0 ? (
                     <p className="chat-empty" data-testid="chat-empty">
-                        No messages yet. {onSide ? own.only : 'Everyone in the lobby sees what’s written here.'}
+                        No messages yet. {onSide ? own.only : 'Everyone in the lobby sees this chat.'}
                     </p>
                 ) : (
                     <ol className="chat-list" data-testid="chat-list" ref={listRef}>
@@ -335,7 +335,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                                             </button>
                                         )}
                                         {answers === false && (
-                                            <p className="chat-quote chat-quote--gone" data-testid="chat-quote">In reply to an earlier message</p>
+                                            <p className="chat-quote chat-quote--gone" data-testid="chat-quote">Original message unavailable</p>
                                         )}
                                         {message.image && (
                                             <ChatPicture lobbyId={lobbyId} image={message.image} from={mine ? 'you' : name} onOpen={setViewing} />
@@ -351,7 +351,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                                                         data-testid="chat-reaction"
                                                         data-emoji={one.emoji}
                                                         aria-pressed={one.mine}
-                                                        aria-label={`${one.emoji} from ${listNames(reactorNames(one.players))}. ${one.mine ? 'Take yours back' : 'Give it too'}`}
+                                                        aria-label={`${one.emoji} from ${listNames(reactorNames(one.players))}. ${one.mine ? 'Remove your reaction' : 'Add this reaction'}`}
                                                         onClick={() => react(message, one.emoji)}
                                                     >
                                                         <span className="chat-reaction-emoji" aria-hidden="true">{one.emoji}</span>
@@ -382,7 +382,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                                                         data-testid="chat-react"
                                                         data-emoji={emoji}
                                                         aria-pressed={given === emoji}
-                                                        aria-label={given === emoji ? `Take back your ${emoji}` : `React with ${emoji}`}
+                                                        aria-label={given === emoji ? `Remove your ${emoji}` : `React with ${emoji}`}
                                                         onClick={() => react(message, emoji)}
                                                     >
                                                         {emoji}
@@ -417,16 +417,16 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                             <span className="chat-replying-to">Replying to {replying.player_id === selfId ? 'yourself' : nameOf(replying)}</span>
                             <span className="chat-replying-text">{messageExcerpt(replying)}</span>
                         </div>
-                        <button type="button" className="chat-attachment-remove" data-testid="chat-replying-cancel" aria-label="Stop replying" onClick={() => setReplyId(null)}>
+                        <button type="button" className="chat-attachment-remove" data-testid="chat-replying-cancel" aria-label="Cancel reply" onClick={() => setReplyId(null)}>
                             <IonIcon icon={closeOutline} aria-hidden="true" />
                         </button>
                     </div>
                 )}
                 {picture && (
                     <div className="chat-attachment" data-testid="chat-attachment">
-                        <img src={picture.url} alt="The picture you’re about to send" />
+                        <img src={picture.url} alt="Attached picture" />
                         <span className="chat-attachment-note">Picture · {formatBytes(picture.blob.size)}</span>
-                        <button type="button" className="chat-attachment-remove" data-testid="chat-attachment-remove" aria-label="Remove the picture" onClick={() => setPicture(null)}>
+                        <button type="button" className="chat-attachment-remove" data-testid="chat-attachment-remove" aria-label="Remove picture" onClick={() => setPicture(null)}>
                             <IonIcon icon={closeOutline} aria-hidden="true" />
                         </button>
                     </div>
@@ -437,7 +437,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                         type="button"
                         className="chat-attach"
                         data-testid="chat-attach"
-                        aria-label={picture ? 'Choose a different picture' : 'Add a picture'}
+                        aria-label={picture ? 'Change picture' : 'Add a picture'}
                         disabled={isPreparing || isSending}
                         onClick={() => fileRef.current?.click()}
                     >
@@ -448,7 +448,7 @@ function ChatModal({ isOpen, onClose, lobbyId, tab = 'all', onTab, side, message
                         className="chat-input"
                         data-testid="chat-input"
                         aria-label="Message"
-                        placeholder={picture ? 'Add a few words' : replying ? 'Write your reply' : onSide ? `Message ${own.them}` : 'Message everyone'}
+                        placeholder={picture ? 'Add a caption' : replying ? 'Reply…' : onSide ? `Message ${own.them}` : 'Message everyone'}
                         value={text}
                         maxlength={CHAT_MAX_CHARS}
                         enterkeyhint="send"

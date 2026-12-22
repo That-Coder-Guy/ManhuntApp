@@ -279,6 +279,11 @@ ion-modal ion-toolbar ion-buttons ion-button {
   font-weight: 500;
 }
 
+/* Home has just one toolbar action. */
+.home-page ion-toolbar ion-title {
+  padding-inline-end: 4rem;
+}
+
 /* Wordmark: product name plus a flat needle glyph */
 .brand {
   display: inline-flex;
@@ -403,19 +408,25 @@ ion-note {
   margin-block-end: auto;
 }
 
-/* Landing page: the two cards are centred on the screen as one block, and
-   the intro is centred in the space above them. The outer rows share the
-   leftover height equally, so the cards sit dead centre; on a short screen
-   the first row grows to fit the intro and the cards move down instead of
-   overlapping it */
+/* Landing page: the cards are centred on the screen as one block. The space
+   above them and the version below share the leftover height equally, so the
+   cards sit dead centre; on a short screen neither goes below its minimum,
+   and the page scrolls. Of the cards only the rejoin card gives way, so it
+   never makes the page scroll by having a lot in it */
 .home-center {
-  display: grid;
-  /* The last row keeps some room under the cards when the page scrolls */
-  grid-template-rows: 1fr auto minmax(var(--space-4), 1fr);
-  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   max-width: 30rem;
   width: 100%;
   margin-inline: auto;
+}
+
+/* The space above the cards: never less than at their sides */
+.home-center::before {
+  content: '';
+  flex: 1 0 0;
+  min-height: var(--edge-padding);
 }
 
 /* An inline text button, in the accent */
@@ -439,7 +450,10 @@ ion-note {
 
 /* The version, quietly at the foot of the landing page */
 .home-version {
-  align-self: end;
+  flex: 1 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   padding: var(--space-4) var(--space-1);
   text-align: center;
 }
@@ -461,39 +475,24 @@ ion-note {
   color: var(--negative);
 }
 
+/* The cards are laid out by .home-center itself */
 .home-cards {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  display: contents;
 }
 
-/* The grid spaces things itself: the page's top and bottom padding would
-   only push the intro and cards off centre */
+.home-cards > ion-card {
+  flex: none;
+}
+
+.home-cards > ion-card + ion-card {
+  margin-top: var(--space-3);
+}
+
+/* The column spaces things itself: the page's top and bottom padding would
+   only push the cards off centre */
 ion-content.home-content {
   --padding-top: 0px;
   --padding-bottom: 0px;
-}
-
-/* Equal padding above and below keeps it centred between the top and the
-   cards, and keeps it clear of both when the screen is short */
-.home-intro {
-  align-self: center;
-  padding: var(--space-4) var(--space-1);
-}
-
-.home-intro h1 {
-  margin: 0;
-  font-size: var(--fs-page);
-  line-height: 2rem;
-  font-weight: 500;
-  color: var(--text-1);
-}
-
-.home-intro p {
-  margin: var(--space-2) 0 0;
-  font-size: var(--fs-body);
-  line-height: 1.375rem;
-  color: var(--text-2);
 }
 
 .loading-block {
@@ -594,10 +593,13 @@ ion-item.name-card ion-note.name-field-label {
   min-width: 0;
 }
 
-/* The trailing strip is reserved whether or not Save shows, so the text never
-   reflows and the input never changes size */
+/* Only reserve room for Save while editing. */
 ion-content .name-card ion-input {
   height: var(--name-input-height);
+  --padding-end: var(--space-3);
+}
+
+ion-content .name-input-wrap:has(.name-save-btn) ion-input {
   --padding-end: var(--name-save-slot);
 }
 
@@ -622,35 +624,165 @@ ion-content .name-card ion-input {
   font-size: var(--fs-caption);
 }
 
-/* ===== JOIN ROW: lobby ID field + square QR-scan button ===== */
-.join-row {
+/* A list that scrolls in the room it has (components/ScrollList.jsx): a thin
+   bar beside it while some of it is out of sight, and a fade where */
+.scroll-list {
+  --fade-above: 0px;
+  --fade-below: 0px;
+  position: relative;
+  flex: 1 1 auto;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  min-height: 0;
 }
 
-.join-row ion-input.field-input {
+.scroll-list[data-more-above] {
+  --fade-above: var(--space-6);
+}
+
+.scroll-list[data-more-below] {
+  --fade-below: var(--space-6);
+}
+
+.scroll-list > ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-above), #000 calc(100% - var(--fade-below)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-above), #000 calc(100% - var(--fade-below)), transparent);
+}
+
+.scroll-list > ul::-webkit-scrollbar {
+  display: none;
+}
+
+/* In the middle of the card's own padding, clear of what's in the list */
+.scroll-list-thumb {
+  display: none;
+  position: absolute;
+  top: 0;
+  right: calc(var(--card-pad) / -2 - 1.5px);
+  width: 3px;
+  height: var(--thumb-height);
+  border-radius: 2px;
+  background: var(--text-3);
+  transform: translateY(var(--thumb-top));
+  pointer-events: none;
+}
+
+.scroll-list[data-scrolls] > .scroll-list-thumb {
+  display: block;
+}
+
+/* Lobbies to go back to, one to a row: its name, how it stands, the way in.
+   The card is never shorter than the two above it (their header, field, gap
+   and button, whose own margin is 4px), and grows with the list for as long
+   as the screen has room */
+.home-cards > ion-card.rejoin-card {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: calc(3rem + var(--space-2) + var(--field-height) + var(--space-3) + var(--control-height) + 4px + var(--card-pad) + 2px);
+}
+
+.rejoin-card ion-card-header {
+  flex: none;
+}
+
+.rejoin-card ion-card-content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rejoin-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rejoin-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.rejoin-words {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-ion-content ion-button.qr-scan-btn {
-  --background: var(--ink-3);
-  --background-hover: var(--ink-4);
-  --background-hover-opacity: 1;
-  --background-activated: var(--ink-4);
-  --color: var(--text-2);
-  --border-radius: var(--radius-control);
-  --border-width: 1px;
-  --border-style: solid;
-  --border-color: var(--hairline-color);
-  --padding-start: 0;
-  --padding-end: 0;
-  width: var(--field-height);
-  height: var(--field-height);
-  min-height: 0;
+.rejoin-words p {
   margin: 0;
-  flex-shrink: 0;
+}
+
+.rejoin-words .rejoin-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  line-height: 1.375rem;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.rejoin-words .rejoin-about {
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-2);
+}
+
+.rejoin-row ion-button {
+  flex: none;
+  margin: 0;
+}
+
+/* Keep common actions beside the heading, with a full touch target. */
+ion-card ion-card-header.join-heading {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.inline-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  margin: -10px -6px;
+  padding: 0 6px;
+  min-height: 44px;
+  background: transparent;
+  color: var(--accent);
+  font: 600 var(--fs-caption) var(--font-sans);
+  white-space: nowrap;
+}
+
+.inline-action ion-icon {
+  font-size: 1.125rem;
+}
+
+.inline-action:active {
+  color: var(--accent-pressed);
+}
+
+@media (max-width: 360px) {
+  .join-heading .inline-action ion-icon {
+    display: none;
+  }
+
+  .home-cards ion-card-title {
+    font-size: var(--fs-body);
+  }
 }
 
 /* ===== BUTTONS ===== */
@@ -778,7 +910,7 @@ ion-segment.track-mode--map::before {
   transform: translateX(100%);
 }
 
-/* ===== LOBBY PAGE: a fixed frame; only the player list scrolls ===== */
+/* ===== LOBBY PAGE: normally only the player list scrolls ===== */
 ion-content.lobby-content {
   --overflow: hidden;
 }
@@ -809,6 +941,22 @@ ion-content.lobby-content::part(scroll) {
   -webkit-overflow-scrolling: touch;
 }
 
+/* With very little room left for players, scroll the whole pregame
+   column together so the profile cannot pin the list below the fold. */
+.lobby-body:has(.profile-card) {
+  container: pregame / size;
+  overflow-y: auto;
+}
+
+@container pregame (max-height: 18rem) {
+  .lobby-body-main,
+  .lobby-body-main ion-card.targets-card,
+  .lobby-body-main ion-card-content.targets-card-content {
+    flex: none;
+    overflow: visible;
+  }
+}
+
 /* ===== PLAYER LIST CARD ===== */
 ion-card.targets-card {
   width: 100%;
@@ -823,8 +971,8 @@ ion-card.targets-card ion-card-header.targets-card-header {
   flex-shrink: 0;
   display: flex;
   flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-4) var(--space-4) var(--space-3);
 }
 
@@ -834,6 +982,7 @@ ion-card.targets-card ion-card-title {
 }
 
 .targets-count {
+  margin-inline-end: auto;
   font-family: var(--font-mono);
   font-size: var(--fs-meta);
   line-height: 1rem;
@@ -845,14 +994,16 @@ ion-card.targets-card ion-card-content.targets-card-content {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  /* card 20 − pad 8 = row radius 12 */
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 0 var(--space-4) var(--space-2);
 }
 
 .targets-item-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+}
+
+.targets-item-stack > ion-item + ion-item {
+  border-top: var(--hairline);
 }
 
 .targets-empty {
@@ -863,22 +1014,22 @@ ion-card.targets-card ion-card-content.targets-card-content {
 }
 
 ion-item.targets-item {
-  --background: var(--ink-3);
+  --background: transparent;
   --background-hover: var(--ink-4);
   --background-hover-opacity: 1;
   --background-activated: var(--ink-4);
-  --border-radius: var(--radius-track);
+  --border-radius: 0;
   --inner-border-width: 0;
-  --padding-start: var(--space-3);
-  --inner-padding-end: var(--space-3);
+  --padding-start: 0;
+  --inner-padding-end: 0;
   --min-height: var(--row-height);
   --detail-icon-color: var(--text-3);
   --detail-icon-opacity: 1;
   --detail-icon-font-size: var(--icon-size);
   position: relative;
-  height: var(--row-height);
+  min-height: var(--row-height);
   flex-shrink: 0;
-  border-radius: var(--radius-track);
+  border-radius: 0;
   overflow: hidden;
 }
 
@@ -951,8 +1102,10 @@ ion-card.seeker-info-card ion-card-content.seeker-info-content {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   text-align: center;
+  overflow-y: auto;
+  justify-content: safe center;
 }
 
 .seeker-info-label {
@@ -984,7 +1137,6 @@ ion-card.seeker-info-card ion-card-content.seeker-info-content {
 }
 
 ion-card.seeker-info-card ion-card-content p.seeker-info-caption {
-  min-height: 2.75rem;
   max-width: 18rem;
   margin: 0;
   font-size: var(--fs-body);
@@ -1015,7 +1167,7 @@ ion-card.seeker-info-card ion-card-content p.hider-seen {
   white-space: nowrap;
 }
 
-ion-card.seeker-info-card ion-card-content p.hider-seen--exact {
+ion-card.seeker-info-card ion-card-content p.hider-seen--jamming {
   color: var(--accent);
 }
 
@@ -1147,7 +1299,7 @@ ion-segment.hider-mode ion-segment-button {
   position: relative;
   flex: 1 1 auto;
   /* Short phones keep the distance on screen below the map */
-  min-height: min(16rem, 30vh);
+  min-height: min(16rem, 20vh);
   width: 100%;
   overflow: hidden;
   border: var(--hairline);
@@ -1234,8 +1386,8 @@ ion-segment.hider-mode ion-segment-button {
   border-color: var(--accent);
 }
 
-/* Align: turn the map the way the phone faces, and back to north up. Off, a
-   compass; on, a needle that shows where north has gone */
+/* Align: the map turns with the phone, or north stays up. Its needle shows
+   where north is either way */
 .track-map-align {
   display: flex;
   align-items: center;
@@ -1250,27 +1402,27 @@ ion-segment.hider-mode ion-segment-button {
 }
 
 .track-map-north-needle {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.375rem;
+  height: 1.375rem;
   transform: rotate(var(--map-rotation));
 }
 
 .track-map-north-tip {
-  fill: var(--accent);
+  fill: var(--text-2);
 }
 
 .track-map-north-tail {
   fill: var(--text-3);
-}
-
-.track-map-align {
-  color: var(--text-2);
-  font-size: 1.25rem;
+  opacity: 0.6;
 }
 
 /* Turning with the phone: lit */
 .track-map-align--on {
   border-color: var(--accent);
+}
+
+.track-map-align--on .track-map-north-tip {
+  fill: var(--accent);
 }
 
 /* Frame you and the hider again */
@@ -1372,8 +1524,12 @@ ion-segment.hider-mode ion-segment-button {
 }
 
 .compass-circle-interactive {
+  /* What the dial can have: the screen, less the toolbar, the status card,
+     the Compass / Map switch, the name and distance under the dial (which
+     always stay in sight) and the footer's button */
+  --dial-room: calc(100vh - 29.25rem - var(--ion-safe-area-top, 0px) - var(--ion-safe-area-bottom, 0px));
   position: relative;
-  width: min(100%, 44vh, 20rem);
+  width: min(100%, 20rem, max(8rem, var(--dial-room)));
   aspect-ratio: 1;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -2060,6 +2216,21 @@ ion-item.targets-item ion-button.row-menu-btn {
   color: var(--text-2);
 }
 
+/* Profile and settings form one group, as do the clock and jammer. */
+ion-content .name-card.profile-card,
+ion-content .status-card:has(~ .abilities-btn) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+ion-content .profile-card ~ .settings-row,
+.lobby-body-top .abilities-btn {
+  margin-top: 0;
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
 /* ===== PREGAME: settings summary row ===== */
 ion-content .name-card.settings-row {
   --min-height: calc(var(--row-height) - 2px);
@@ -2078,7 +2249,9 @@ ion-content .name-card.settings-row {
   color: var(--text-1);
 }
 
-.settings-row ion-label p {
+.settings-row ion-label p.player-freshness {
+  font-family: var(--font-sans);
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2145,7 +2318,11 @@ ion-content .name-card.settings-row {
   font-size: var(--fs-body);
   line-height: 1.375rem;
   font-weight: 500;
-  color: var(--text-1);
+  color: var(--positive);
+}
+
+.status-role--seeker {
+  color: var(--accent);
 }
 
 .status-area {
@@ -2227,6 +2404,15 @@ ion-button.jam-btn {
 }
 
 /* ===== GAME OVER ===== */
+ion-card.game-over-card {
+  flex: none;
+}
+
+.replay-row ion-icon {
+  color: var(--accent);
+  margin-inline-end: var(--space-3);
+}
+
 ion-card.game-over-card ion-card-content {
   padding-inline: var(--space-4);
 }
@@ -2267,6 +2453,8 @@ ion-card-content h3.found-list-title {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-top: var(--hairline);
   counter-increment: found;
 }
 
@@ -2291,7 +2479,289 @@ ion-card-content h3.found-list-title {
 
 .found-list-time {
   font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+/* ===== THE REPLAY: the page after the results ===== */
+ion-content .name-card.replay-row {
+  flex-shrink: 0;
+  margin-top: var(--space-3);
+}
+
+/* Back and the key across the top, the map filling what's left, then what
+   happened, the slider, and play */
+.replay-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--space-2);
+}
+
+.replay-screen ion-button.compass-back-btn {
+  margin: 0;
+}
+
+.replay-legend {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+  padding-right: var(--space-1);
   font-size: var(--fs-meta);
+  line-height: 1.25rem;
+  color: var(--text-2);
+}
+
+.replay-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.replay-key::before {
+  content: "";
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--positive);
+}
+
+.replay-key--seeker::before {
+  background: var(--accent);
+}
+
+.replay-map-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 10rem;
+  overflow: hidden;
+  border: var(--hairline);
+  border-radius: var(--radius-track);
+  background: var(--ink-0);
+}
+
+.play-area-map.replay-map {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Loading, or nothing to show: over the map, which stays behind it */
+.replay-waiting {
+  position: absolute;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  background: rgba(7, 8, 13, 0.8);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.replay-waiting p {
+  margin: 0;
+}
+
+/* Everyone's pin: a filled disc in their side's colour. The doubled class
+   beats Leaflet's display:block on marker icons */
+.leaflet-marker-icon.replay-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.replay-pin > div {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.replay-pin-disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--ink-1);
+  border-radius: 50%;
+  background: var(--positive);
+  color: var(--ink-0);
+  font: 600 11px / 1 var(--font-mono);
+  box-shadow: 0 0 0 2px rgba(11, 13, 20, 0.55);
+}
+
+.replay-pin--seeker .replay-pin-disc {
+  background: var(--accent);
+}
+
+/* A hider whose jammer was running: the seekers couldn't see them then */
+.replay-pin--jamming .replay-pin-disc {
+  background: transparent;
+  border: 2px dashed var(--positive);
+  color: var(--positive);
+}
+
+.replay-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: 1.25rem;
+  margin: 0;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+}
+
+.replay-event {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+
+.replay-count {
+  flex-shrink: 0;
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+}
+
+/* The slider, with a mark for when the seekers set off and for each find */
+.replay-slider {
+  --thumb: 1.25rem;
+  position: relative;
+  height: 2rem;
+}
+
+.replay-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 2rem;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.replay-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--done, 0%), var(--ink-4) var(--done, 0%));
+}
+
+.replay-slider input[type="range"]::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--done, 0%), var(--ink-4) var(--done, 0%));
+}
+
+.replay-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((0.375rem - var(--thumb)) / 2);
+  border: 2px solid var(--ink-1);
+  border-radius: 50%;
+  background: var(--text-1);
+}
+
+.replay-slider input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--ink-1);
+  border-radius: 50%;
+  background: var(--text-1);
+}
+
+.replay-slider input[type="range"]:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* (inset by half the thumb, so a mark sits where the thumb's middle will) */
+.replay-marks {
+  position: absolute;
+  left: calc(var(--thumb) / 2);
+  right: calc(var(--thumb) / 2);
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+}
+
+.replay-mark {
+  position: absolute;
+  top: 0.125rem;
+  width: 2px;
+  height: 0.375rem;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.replay-mark--release {
+  background: var(--text-3);
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.replay-play,
+.replay-speed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.5rem;
+  padding: 0;
+  border: var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--ink-3);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.replay-play {
+  width: 2.5rem;
+  font-size: 1.125rem;
+}
+
+.replay-speed {
+  min-width: 3.5rem;
+  padding: 0 var(--space-3);
+  font: 500 var(--fs-caption) / 1 var(--font-mono);
+}
+
+.replay-play:disabled,
+.replay-speed:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.replay-clock {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--text-1);
+}
+
+.replay-clock-of {
   color: var(--text-3);
 }
 
@@ -2311,6 +2781,12 @@ ion-footer.phase-footer-bar {
   padding: var(--space-3) var(--edge-padding-right) calc(var(--space-3) + var(--ion-safe-area-bottom, 0px)) var(--edge-padding-left);
 }
 
+.phase-footer ion-button.button-disabled {
+  --background: var(--ink-3);
+  --color: var(--text-3);
+  opacity: 1;
+}
+
 .phase-footer ion-button {
   margin: 0;
 }
@@ -2326,6 +2802,24 @@ ion-footer.phase-footer-bar {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.lobby-actions .phase-footer-hint,
+.lobby-actions .phase-footer-waiting {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a short phone the seeker's compass needs the line under "Tag a hider" more */
+@media (max-height: 700px) {
+  .tag-footer .phase-footer-hint {
+    display: none;
+  }
+
+  .compass-circle-interactive {
+    --dial-room: calc(100vh - 27.5rem - var(--ion-safe-area-top, 0px) - var(--ion-safe-area-bottom, 0px));
+  }
 }
 
 .phase-footer-waiting {
@@ -3131,13 +3625,15 @@ ion-toolbar ion-buttons ion-button.toolbar-primary {
   color: var(--text-3);
 }
 
-.play-area-map .leaflet-control-attribution {
+/* (three classes: Leaflet's own stylesheet comes later, and its white box
+   made the credit unreadable) */
+.play-area-map.leaflet-container .leaflet-control-attribution {
   background: rgba(11, 13, 20, 0.75);
   color: var(--text-3);
   font-size: 0.6875rem;
 }
 
-.play-area-map .leaflet-control-attribution a {
+.play-area-map.leaflet-container .leaflet-control-attribution a {
   color: var(--text-2);
 }
 

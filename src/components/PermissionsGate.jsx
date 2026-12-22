@@ -23,7 +23,7 @@ function PermissionsGate({ isOpen, permissions, onComplete, onLeave, onNotificat
                     <PermissionsList location={location} compass={compass} onNotificationsOn={onNotificationsOn} />
                 </div>
                 <IonButton data-testid="gate-continue" expand="block" disabled={!ready} onClick={onComplete}>
-                    {ready ? 'Continue' : 'Allow what’s needed'}
+                    {ready ? 'Continue' : 'Allow required access'}
                 </IonButton>
                 <IonButton data-testid="gate-leave" expand="block" fill="clear" className="permissions-dialog-secondary" onClick={onLeave}>
                     Leave lobby

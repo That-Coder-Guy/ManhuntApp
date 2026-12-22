@@ -203,7 +203,7 @@ await maya.page.waitForTimeout(5200); // past the limit on how fast one player c
 
 // --- Sending too fast ---
 for (let i = 0; i < 6; i++) { await say(maya.page, `quick ${i}`); await maya.page.waitForTimeout(120); }
-check(await waitFor(maya.page, () => [...document.querySelectorAll('ion-toast')].some((t) => /too quickly/.test(t.message))), 'a burst of messages is told to slow down');
+check(await waitFor(maya.page, () => [...document.querySelectorAll('ion-toast')].some((t) => /Wait before sending more messages/.test(t.message))), 'a burst of messages is told to slow down');
 
 await Promise.all([hank, maya, priya].map((p) => p.ctx.close()));
 await browser.close();

@@ -207,7 +207,7 @@ export function useRequiredPermissions()
     return { location, compass, ready };
 }
 
-// ---- Camera (only for scanning join codes) ----
+// ---- Camera (only for scanning codes: an invite, or the seeker's) ----
 
 const hasCamera = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 const CAMERA_OFF_KEY = 'manhunt.cameraOff';

@@ -10,13 +10,14 @@ import { playerFreshness, playerName } from '../utils/players';
  * The fixed-height card that holds a player list. It fills the space below
  * the role switcher whether it has zero rows or fifty; rows scroll inside.
  */
-export function PlayerListCard({ title, count, emptyText, testIds, children })
+export function PlayerListCard({ title, count, emptyText, testIds, action, children })
 {
     return (
         <IonCard className="targets-card" data-testid={testIds.card}>
             <IonCardHeader className="targets-card-header">
                 <IonCardTitle data-testid={testIds.title}>{title}</IonCardTitle>
                 <span className="targets-count">{count}</span>
+                {action}
             </IonCardHeader>
             <IonCardContent className="targets-card-content">
                 {count === 0 ? (
@@ -37,7 +38,7 @@ export function PlayerRow({ player, avatar, distance, now, onClick, testIds })
 {
     const { fresh, offline, label } = playerFreshness(player, now);
     const outside = player.out_of_bounds;
-    // A slow or still hider is only placed to within this many metres
+    // A hider is only placed to within this many metres, unless the host shows them exactly
     const vague = player.uncertainty_m > 0;
 
     return (

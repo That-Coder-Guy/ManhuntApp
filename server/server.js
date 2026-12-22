@@ -10,9 +10,10 @@ const { v4: uuidv4 } = require('uuid');
 
 const { isAllowedOrigin } = require('./origins');
 const {
-    PHASE, LIMITS, DEFAULT_SETTINGS, applySettings, isOutOfBounds, isValidAvatar, distanceMeters, nearestSeeker, seekerInfoFor, jamStatus, isJamming,
-    BLUR, FIX_HISTORY_MS, hiderSpeed, nextBlurShare, blurredPosition, cleanChatText, cleanChatImage,
-    chatSide, cleanChatChannel, seesChatMessage, pickSeekers, playersNeeded, CHAT_REACTIONS, withReaction
+    PHASE, LIMITS, DEFAULT_SETTINGS, applySettings, isOutOfBounds, seenOutOfBounds, isValidAvatar, nearestSeeker, seekerInfoFor, jamStatus, isJamming,
+    blurredPosition, settledPosition, cleanChatText, cleanChatImage,
+    chatSide, cleanChatChannel, seesChatMessage, pickSeekers, playersNeeded, CHAT_REACTIONS, withReaction,
+    newTrack, recordFix, recordSide, trackForReplay
 } = require('./game');
 const { cleanSubscription, createPushSender } = require('./push');
 
@@ -20,14 +21,20 @@ const API_PREFIX = '/manhunt-api';
 // Which update this server is running: read from git once, at start-up
 const VERSION = require('../shared/version.js').readVersion(path.join(__dirname, '..'));
 const SOCKET_PATH = `${API_PREFIX}/socket.io`;
+// What a seeker's phone shows as a QR code, for the hider they catch to scan.
+// Too long to guess, and a new one for every seeker in every game
+const newTagCode = () => crypto.randomBytes(10).toString('hex').toUpperCase();
+// A phone keeps its newest 10 (src/utils/session.js)
+const MAX_SESSIONS_ASKED = 20;
 
 const DEFAULTS = {
-    disconnectGraceMs: 5 * 60 * 1000, // keep a dropped player resumable this long
-    awayWarningMs: 2 * 60 * 1000,     // a player away this long before removal is sent a reminder
+    // Between rounds a dropped player is taken off the list after this long
+    // (and still remembered); a lobby everyone has dropped from is lost
+    disconnectGraceMs: 5 * 60 * 1000,
+    awayWarningMs: 2 * 60 * 1000,     // a player is sent a reminder this long before that
     lobbyGraceMs: 10 * 1000,          // a new, empty lobby waits this long for its creator
     cleanupIntervalMs: 30 * 1000,     // sweep for expired players and lobbies
     broadcastIntervalMs: 1000,        // at most one lobby-state push per lobby per second
-    blurRecheckMs: 5000,              // how soon to look again at a hider who is being shown more exactly than a still one
     maxPlayersPerLobby: 50,
     maxNameLength: 30,
     // (players, count, lobbyId) => the players to seek, or nothing to leave
@@ -91,64 +98,79 @@ function createGameServer(options = {})
 
     /**
      * Where a player is as everyone else is told during a game. A seeker's
-     * position is exact. A hider's is only as exact as they are fast
-     * (game.js, "How exactly seekers see a hider"): `uncertainty_m` is how
-     * far from the given point they may be, 0 when it is their real one.
-     * Keeps the hider's circles on the player (`blur`): the one being shown,
-     * and the last one of each size, shown again while they are still in it.
+     * position is exact. A hider's is the centre of a circle they are
+     * somewhere in (game.js, "How exactly seekers see a hider"), kept on the
+     * player (`blur`) with all those before it: `uncertainty_m` is its
+     * radius, the same for every hider, and 0 when the host shows them
+     * exactly. Nothing here may come straight from a hider's own position:
+     * `out_of_bounds`, too, goes by where they settled, or a fix wandering
+     * over the play area's edge and back would put them on that line.
      */
-    function seenPosition(lobby, player, now)
+    function seenPosition(lobby, player)
     {
         const exact = {
             latitude: player.latitude,
             longitude: player.longitude,
             location_last_updated: player.location_last_updated,
             uncertainty_m: 0,
+            out_of_bounds: isOutOfBounds(lobby.settings.geofence, player),
         };
         const radius = lobby.settings.hider_blur_m ?? DEFAULT_SETTINGS.hider_blur_m;
-        if (player.is_seeker || !radius || player.latitude == null || player.longitude == null) return exact;
+        if (lobby.phase !== PHASE.PLAYING || player.is_seeker || !radius || player.latitude == null || player.longitude == null) return exact;
 
-        const blur = player.blur ?? (player.blur = { share: null, shown: null, circles: new Map() });
-        const fixes = player.fixes ?? [];
-        blur.share = nextBlurShare(blur.share, hiderSpeed(fixes, now), hiderSpeed(fixes, now, [BLUR.exact_window_ms]));
-        if (blur.share === 0)
-        {
-            blur.shown = null;
-            return exact;
-        }
-        const uncertainty = radius * blur.share;
-        // The circle of this size shown before, if they're still in it: a
-        // speed that goes back and forth must not get a fresh circle each
-        // time, or laying them over each other would close in on the hider
-        let circle = blur.circles.get(uncertainty);
-        if (!circle || distanceMeters(player, circle) > uncertainty)
-        {
-            circle = blurredPosition(player, uncertainty, blur.shown);
-            blur.circles.set(uncertainty, circle);
-        }
+        const where = player.track ?? player;
+        const blur = player.blur ?? (player.blur = { shown: null, before: [], out: null });
+        const circle = blurredPosition(where, radius, blur);
+        if (circle !== blur.shown && !blur.before.includes(circle)) blur.before.push(circle);
         blur.shown = circle;
-        // (rounded up: "within 7 m" must be true of a 6.25 m circle)
-        return { ...exact, latitude: circle.latitude, longitude: circle.longitude, uncertainty_m: Math.ceil(uncertainty) };
+        blur.out = seenOutOfBounds(lobby.settings.geofence, where, blur.out);
+        return {
+            ...exact,
+            latitude: circle.latitude,
+            longitude: circle.longitude,
+            uncertainty_m: radius,
+            out_of_bounds: blur.out,
+        };
     }
 
-    // That, with which side of the play area's edge they are really on
-    // (seekers are told who is out of bounds, however vague the position)
-    function seenNow(lobby, player, now)
+    // A player's phone says where they are
+    function moveTo(lobby, player, latitude, longitude, now)
     {
-        return { ...seenPosition(lobby, player, now), out_of_bounds: isOutOfBounds(lobby.settings.geofence, player) };
+        player.latitude = latitude;
+        player.longitude = longitude;
+        player.location_last_updated = now;
+        player.track = settledPosition(player.track, player, now);
+        if (lobby.phase === PHASE.PLAYING) recordFix(replayTrack(lobby, player, now), player, now - lobby.game.started_at);
     }
 
-    // Keep a player's recent positions, to work their speed out
-    function recordFix(player, now)
+    // ---- The replay ----
+
+    // A player's track in the replay of the game that is running (game.js,
+    // "The replay of a game"), begun if they have none: on the side they
+    // are on now, and where they were last known to be
+    function replayTrack(lobby, player, now)
     {
-        const fixes = player.fixes ?? (player.fixes = []);
-        fixes.push({ latitude: player.latitude, longitude: player.longitude, at: now });
-        // All of the last while, and the one before it (where they were when it began)
-        const firstRecent = fixes.findIndex((fix) => fix.at >= now - FIX_HISTORY_MS);
-        if (firstRecent > 1) fixes.splice(0, firstRecent - 1);
+        const at = now - lobby.game.started_at;
+        let track = lobby.replay.get(player.player_id);
+        if (!track)
+        {
+            track = newTrack(player.name, player.is_seeker, at);
+            lobby.replay.set(player.player_id, track);
+        }
+        recordSide(track, player.is_seeker, at);
+        return track;
     }
 
-    // What everyone else is told of a player: of a hider, what `seenNow`
+    // The replay as phones get it, once the game is over
+    function replayFor(lobby)
+    {
+        return {
+            started_at: lobby.game.started_at,
+            players: [...lobby.replay].map(([playerId, track]) => trackForReplay(playerId, track)),
+        };
+    }
+
+    // What everyone else is told of a player: of a hider, what `seenPosition`
     // gives. `own`: the copy for the player themselves, which has their real
     // position, from the moment the game starts
     function publicPlayerData(lobby, token, player, now, { own = false } = {})
@@ -165,8 +187,10 @@ function createGameServer(options = {})
         // and until when
         const jamming = playing && isJamming(player, now);
         const hidden = jamming && !own;
-        const seen = seenNow(lobby, player, now);
-        const at = own ? { ...seen, latitude: player.latitude, longitude: player.longitude } : seen;
+        const seen = seenPosition(lobby, player);
+        const at = own
+            ? { ...seen, latitude: player.latitude, longitude: player.longitude, out_of_bounds: isOutOfBounds(lobby.settings.geofence, player) }
+            : seen;
 
         return {
             player_id: player.player_id,
@@ -209,12 +233,14 @@ function createGameServer(options = {})
      * more: a hider who is caught joins the seekers, and must not arrive
      * knowing better than them where the rest are. A hider also gets their
      * own real position, and where their own jammer stands (`jam`: game.js
-     * jamStatus).
+     * jamStatus). A seeker gets their own tag code, which goes to nobody
+     * else: a hider can only have it from the seeker's screen.
      */
     function viewFor(lobby, token, full)
     {
         const me = lobby.players.get(token);
-        if (lobby.phase !== PHASE.PLAYING || me?.is_seeker) return full;
+        if (lobby.phase !== PHASE.PLAYING) return full;
+        if (me?.is_seeker) return { ...full, tag_code: me.tag_code };
         // (no player: a socket the lobby no longer has gets no positions at all)
         if (!me) return { ...full, players: full.players.map((p) => ({ ...p, latitude: null, longitude: null })) };
         const now = full.server_time;
@@ -242,24 +268,6 @@ function createGameServer(options = {})
             const socket = io.sockets.sockets.get(socketId);
             if (socket) socket.emit('lobby-state', viewFor(lobby, socket.data.token, full));
         }
-        recheckMovingHiders(lobbyId, lobby);
-    }
-
-    // A hider's speed is only worked out when the state goes out, and the
-    // state only goes out when something happens. A hider who stops, with a
-    // phone that then sends nothing, must not stay shown as exactly as when
-    // they were moving: while any hider is being shown more exactly than a
-    // still one, look again shortly. (It stops by itself once all are still.)
-    function recheckMovingHiders(lobbyId, lobby)
-    {
-        if (lobby.blurTimer) return;
-        const moving = [...lobby.players.values()].some((p) => !p.is_seeker && p.blur && p.blur.share !== 1);
-        if (!moving) return;
-        lobby.blurTimer = setTimeout(() =>
-        {
-            lobby.blurTimer = null;
-            scheduleBroadcast(lobbyId);
-        }, config.blurRecheckMs);
     }
 
     // Push the lobby now, or — if a push went out within the interval — once
@@ -293,11 +301,9 @@ function createGameServer(options = {})
     {
         clearTimeout(lobby.headStartTimer);
         clearTimeout(lobby.endTimer);
-        clearTimeout(lobby.blurTimer);
         for (const timer of lobby.jamTimers ?? []) clearTimeout(timer);
         lobby.headStartTimer = null;
         lobby.endTimer = null;
-        lobby.blurTimer = null;
         lobby.jamTimers = new Set();
     }
 
@@ -327,6 +333,7 @@ function createGameServer(options = {})
         const { jam_duration_s: durationS, jam_charge_s: chargeS } = lobby.settings;
         player.jam_until = now + durationS * 1000;
         player.jam_ready_at = player.jam_until + chargeS * 1000;
+        replayTrack(lobby, player, now).jams.push([now - lobby.game.started_at, player.jam_until - lobby.game.started_at]);
 
         // The moment it ends, the seekers get the hider back (what they are
         // told of a player is worked out as each state goes out)
@@ -350,7 +357,15 @@ function createGameServer(options = {})
         lobbies.delete(lobbyId);
     }
 
-    // Earliest-joined player, preferring someone currently connected
+    // Earliest-joined player, preferring someone currently connected. Called
+    // when the host is gone: the role is theirs again if they come back
+    // (`host_owed`: the first to lose it that way, not whoever stood in)
+    function passHostOn(lobby)
+    {
+        lobby.host_owed ??= lobby.host_token;
+        chooseNewHost(lobby);
+    }
+
     function chooseNewHost(lobby)
     {
         const candidates = [...lobby.players].sort(([, a], [, b]) =>
@@ -358,15 +373,74 @@ function createGameServer(options = {})
         lobby.host_token = candidates.length ? candidates[0][0] : null;
     }
 
-    // The one way a player leaves: the host role moves on, an empty lobby goes
+    /**
+     * Take a player off the list but remember all of them, so that coming
+     * back with their token is coming back as they were (bringBack). For a
+     * player who leaves, and one who is away too long between rounds.
+     */
+    function setAside(lobbyId, token)
+    {
+        const lobby = lobbies.get(lobbyId);
+        const player = lobby?.players.get(token);
+        if (!player) return;
+        player.connected = false;
+        player.disconnected_at ??= Date.now();
+        player.socket_id = null;
+        player.round = lobby.round; // whether the side they were on still means anything
+        lobby.away.set(token, player);
+        // No more than a full lobby's worth: the longest-gone goes first
+        if (lobby.away.size > config.maxPlayersPerLobby) forget(lobby, lobby.away.keys().next().value);
+        if (lobby.host_token === token) passHostOn(lobby);
+        takeOffList(lobbyId, lobby, token, player);
+    }
+
+    // A remembered player, back on the list as they were. If the round they
+    // left is over they are on no side of the one running now, if one is:
+    // they come into it as anyone joining late does, hiding
+    function bringBack(lobby, token)
+    {
+        const player = lobby.away.get(token);
+        lobby.away.delete(token);
+        if (player.round !== lobby.round)
+        {
+            player.is_seeker = false;
+            player.side_from = lobby.next_message_id;
+            armJam(lobby, player, Date.now());
+        }
+        if (lobby.phase === PHASE.PLAYING) replayTrack(lobby, player, Date.now());
+        // Back in their old place: the list goes by who joined first
+        const players = [...lobby.players, [token, player]].sort(([, a], [, b]) => a.player_id - b.player_id);
+        lobby.players.clear();
+        for (const [key, one] of players) lobby.players.set(key, one);
+        return player;
+    }
+
+    function forget(lobby, token)
+    {
+        lobby.away.delete(token);
+        if (lobby.host_owed === token) lobby.host_owed = null;
+    }
+
+    // Gone for good: removed by the host, or away when the round ended
     function removePlayer(lobbyId, token)
     {
         const lobby = lobbies.get(lobbyId);
         const player = lobby?.players.get(token);
         if (!player) return;
+        forget(lobby, token);
+        takeOffList(lobbyId, lobby, token, player);
+    }
+
+    // The one way off the list: the host role moves on, and a lobby with
+    // nobody in it or remembered by it goes
+    function takeOffList(lobbyId, lobby, token, player)
+    {
         lobby.players.delete(token);
 
-        if (lobby.players.size === 0) return deleteLobby(lobbyId);
+        if (lobby.players.size === 0 && lobby.away.size === 0) return deleteLobby(lobbyId);
+        // (the replay shows them under the name they left with, too)
+        const track = lobby.replay?.get(player.player_id);
+        if (track) track.name = player.name;
         // Their place in the game's results stays theirs. The phones show a
         // found hider's name from the list of players, which no longer has
         // them: so the record of the find takes the name they left with
@@ -398,21 +472,25 @@ function createGameServer(options = {})
 
     /**
      * A player who left the app (closed, or the phone locked and dropped the
-     * connection) is removed after the grace period; shortly before, they're
-     * reminded, so opening the app (or tapping the notice) keeps them in
+     * connection) is reminded once: opening the app (or tapping the notice)
+     * puts them back. `leftMs` is how long until something happens if they
+     * don't: the lobby closes, if everyone is away (`closing`), or between
+     * rounds they go off the list. During a round nothing does.
      */
-    function warnAway(lobbyId, lobby, player, now)
+    function warnAway(lobbyId, lobby, player, leftMs, { closing = false } = {})
     {
         player.away_warned = true;
-        const leftMs = player.disconnected_at + config.disconnectGraceMs - now;
         const minutes = Math.max(1, Math.round(leftMs / 60_000));
-        const where = lobby.phase === PHASE.PLAYING ? 'the game' : 'the lobby';
+        const within = `Open Manhunt within ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} or`;
+        let body = `${within} you’ll be removed from the player list.`;
+        if (closing) body = `Everyone is away. ${within} the lobby will close.`;
+        else if (lobby.phase === PHASE.PLAYING) body = 'Your spot is saved this round. Open Manhunt to rejoin.';
         pushTo(player, {
             title: `Still playing in ${lobby.lobby_name}?`,
-            body: `Open Manhunt within ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} or you'll be taken out of ${where}.`,
+            body,
             url: `/lobby/${lobbyId}`,
             tag: `manhunt-${lobbyId}-away`,
-        }, { ttl: Math.max(1, Math.floor(leftMs / 1000)) }); // worthless once they've been removed
+        }, { ttl: Math.max(1, Math.floor(leftMs / 1000)) });
     }
 
     function notifyFound(lobbyId, lobby, found, hidersLeft)
@@ -467,9 +545,11 @@ function createGameServer(options = {})
         const now = Date.now();
         const headStartEnds = now + lobby.settings.head_start_s * 1000;
         const seekers = new Set(chooseSeekers(lobbyId, lobby));
+        lobby.round++;
         for (const p of lobby.players.values())
         {
             changeSide(lobby, p, seekers.has(p));
+            p.tag_code = p.is_seeker ? newTagCode() : null;
             clearJam(p); // every jammer starts uncharged
         }
         lobby.phase = PHASE.PLAYING;
@@ -485,6 +565,13 @@ function createGameServer(options = {})
             // while they're still in the lobby, and this one once they've left
             found: [],
         };
+        // Everyone starts the replay where they were last known to be
+        lobby.replay = new Map();
+        for (const p of lobby.players.values())
+        {
+            const track = replayTrack(lobby, p, now);
+            if (p.latitude != null && p.longitude != null) recordFix(track, p, 0);
+        }
 
         clearGameTimers(lobby);
         if (lobby.settings.head_start_s)
@@ -507,6 +594,17 @@ function createGameServer(options = {})
         clearGameTimers(lobby);
         lobby.phase = PHASE.ENDED;
         lobby.game = { ...lobby.game, ended_at: Date.now(), result };
+        // The replay names everyone as they are called now
+        for (const player of [...lobby.players.values(), ...lobby.away.values()])
+        {
+            const track = lobby.replay.get(player.player_id);
+            if (track) track.name = player.name;
+        }
+        // Players who dropped were kept until now, the end of the round.
+        // (Not one who has only just gone: they have their few minutes)
+        const longGone = (player) => !player.connected && Date.now() - player.disconnected_at >= config.disconnectGraceMs;
+        for (const [token, player] of [...lobby.away]) if (longGone(player)) forget(lobby, token);
+        for (const [token, player] of [...lobby.players]) if (longGone(player)) removePlayer(lobbyId, token);
         scheduleBroadcast(lobbyId);
     }
 
@@ -515,23 +613,47 @@ function createGameServer(options = {})
         const now = Date.now();
         for (const [lobbyId, lobby] of lobbies)
         {
-            for (const [token, player] of lobby.players)
+            const everyone = [...lobby.players.values(), ...lobby.away.values()];
+            // Lobbies nobody ever joined
+            if (!everyone.length)
+            {
+                if (now - lobby.created_at >= config.lobbyGraceMs) deleteLobby(lobbyId);
+                continue;
+            }
+            // Nobody is here: in a round or not, the lobby has a few minutes
+            // from when the last of them went
+            if (!everyone.some((player) => player.connected))
+            {
+                const leftMs = Math.max(...everyone.map((player) => player.disconnected_at)) + config.disconnectGraceMs - now;
+                if (leftMs <= 0)
+                {
+                    deleteLobby(lobbyId);
+                }
+                else if (!lobby.closing_warned && leftMs <= config.awayWarningMs)
+                {
+                    lobby.closing_warned = true;
+                    for (const player of lobby.players.values()) warnAway(lobbyId, lobby, player, leftMs, { closing: true });
+                }
+                continue;
+            }
+            for (const [token, player] of [...lobby.players])
             {
                 if (player.connected) continue;
-                const away = now - player.disconnected_at;
-                if (away >= config.disconnectGraceMs)
+                const leftMs = player.disconnected_at + config.disconnectGraceMs - now;
+                if (leftMs > 0)
                 {
-                    removePlayer(lobbyId, token);
+                    if (!player.away_warned && leftMs <= config.awayWarningMs) warnAway(lobbyId, lobby, player, leftMs);
                 }
-                else if (!player.away_warned && away >= config.disconnectGraceMs - config.awayWarningMs)
+                // Between rounds: off the list, so the next game doesn't
+                // count on someone who isn't there
+                else if (lobby.phase !== PHASE.PLAYING) setAside(lobbyId, token);
+                // During one they stay in it, offline, until it ends. But the
+                // game needs a host who is there
+                else if (lobby.host_token === token)
                 {
-                    warnAway(lobbyId, lobby, player, now);
+                    passHostOn(lobby);
+                    scheduleBroadcast(lobbyId);
                 }
-            }
-            // Lobbies nobody ever joined
-            if (lobbies.has(lobbyId) && lobby.players.size === 0 && now - lobby.created_at >= config.lobbyGraceMs)
-            {
-                deleteLobby(lobbyId);
             }
         }
     }
@@ -557,11 +679,13 @@ function createGameServer(options = {})
      * and nothing the side they join said before is in it. Returns whether
      * anything changed.
      */
-    function changeSide(lobby, player, isSeeker)
+    function changeSide(lobby, player, isSeeker, now = Date.now())
     {
         if (player.is_seeker === isSeeker) return false;
         player.is_seeker = isSeeker;
+        player.tag_code = isSeeker ? newTagCode() : null;
         player.side_from = lobby.next_message_id;
+        if (lobby.phase === PHASE.PLAYING) replayTrack(lobby, player, now);
         const socket = player.socket_id && io.sockets.sockets.get(player.socket_id);
         if (socket) socket.emit('chat-history', { messages: chatFor(lobby, player) });
         return true;
@@ -595,7 +719,7 @@ function createGameServer(options = {})
         const lobbyName = req.body?.lobby_name;
         if (typeof lobbyName !== 'string' || !lobbyName.trim())
         {
-            return res.status(400).json({ status: 'missing_parameter', description: 'lobby_name is required.' });
+            return res.status(400).json({ status: 'missing_parameter', description: 'Enter a lobby name.' });
         }
 
         const lobbyId = uuidv4();
@@ -604,8 +728,17 @@ function createGameServer(options = {})
             lobby_name: lobbyName.trim().slice(0, config.maxNameLength),
             host_key: hostKey,
             host_token: null,
+            // The player the host role goes back to when they return
+            host_owed: null,
             next_player_id: 1,
             players: new Map(),
+            // Players who left, or were away too long between rounds, by
+            // token: off the list, but as they were if they come back
+            away: new Map(),
+            // Goes up whenever everyone's side changes: a game starting, and
+            // the return to the lobby after one
+            round: 0,
+            closing_warned: false,
             created_at: Date.now(),
             phase: PHASE.LOBBY,
             settings: { ...DEFAULT_SETTINGS },
@@ -614,8 +747,10 @@ function createGameServer(options = {})
             broadcastPending: false,
             headStartTimer: null,
             endTimer: null,
-            blurTimer: null,
             jamTimers: new Set(),
+            // The tracks of the game running, or just over: player_id → track
+            // (game.js, "The replay of a game"). Null between games
+            replay: null,
             // The lobby's chats, in one list: [{ id, player_id, name, channel,
             // text, at, image? }], oldest first. `channel` is 'all', or the
             // side a message is for ('seekers', 'hiders'). One may also carry
@@ -631,13 +766,36 @@ function createGameServer(options = {})
         res.json({ status: 'success', lobby_id: lobbyId, host_key: hostKey });
     });
 
+    // Which of a phone's lobbies are still going, for "Rejoin a game" on the
+    // home page: those it has been in, each with the player token it was
+    // given there. Lobbies that are gone are left out of the answer. POST, so
+    // that no token is in an address
+    app.post(`${API_PREFIX}/sessions`, (req, res) =>
+    {
+        const asked = Array.isArray(req.body?.sessions) ? req.body.sessions.slice(0, MAX_SESSIONS_ASKED) : [];
+        const sessions = [];
+        for (const { lobby_id: lobbyId, player_token: token } of asked.filter((one) => one && typeof one === 'object'))
+        {
+            const lobby = isString(lobbyId) ? lobbies.get(lobbyId) : undefined;
+            if (!lobby) continue;
+            sessions.push({
+                lobby_id: lobbyId,
+                lobby_name: lobby.lobby_name,
+                phase: lobby.phase,
+                // Whether they'd be the same player again, or join as a new one
+                remembered: isString(token) && (lobby.players.has(token) || lobby.away.has(token)),
+            });
+        }
+        res.set('Cache-Control', 'no-store').json({ status: 'success', sessions });
+    });
+
     // A picture from a lobby's chat. Whoever has the lobby's ID (the invite)
     // and the picture's own random ID may fetch it; it never changes, so
     // phones keep their copy
     app.get(`${API_PREFIX}/chat-image/:lobbyId/:imageId`, (req, res) =>
     {
         const image = lobbies.get(req.params.lobbyId)?.chat_images.get(req.params.imageId);
-        if (!image) return res.status(404).json({ status: 'not_found', description: 'That picture is no longer kept.' });
+        if (!image) return res.status(404).json({ status: 'not_found', description: 'Picture unavailable.' });
         res.set({
             'Content-Type': image.type,
             'Cache-Control': 'private, max-age=86400, immutable',
@@ -674,8 +832,10 @@ function createGameServer(options = {})
         if (providedToken)
         {
             player = isString(providedToken) ? lobby.players.get(providedToken) : undefined;
-            // Removed after the grace period, left, or was removed by the host
-            if (!player) return fail('invalid_player_token', 'No player with this token is in the lobby.');
+            // Left, or was away too long between rounds: back as they were
+            if (!player && isString(providedToken) && lobby.away.has(providedToken)) player = bringBack(lobby, providedToken);
+            // Forgotten when a round ended without them, or removed by the host
+            if (!player) return fail('invalid_player_token', 'This session has expired.');
             token = providedToken;
         }
         else
@@ -704,14 +864,20 @@ function createGameServer(options = {})
             armJam(lobby, player, Date.now());
         }
 
-        // The creator's key always (re)claims the host role; a lobby without a
-        // host (key never used) gives it to whoever is there
-        if (isString(hostKey) && hostKey === lobby.host_key) lobby.host_token = token;
+        // The creator's key always (re)claims the host role, and so does a host
+        // who lost it by being away; a lobby without a host (key never used)
+        // gives it to whoever is there
+        if ((isString(hostKey) && hostKey === lobby.host_key) || lobby.host_owed === token)
+        {
+            lobby.host_token = token;
+            lobby.host_owed = null;
+        }
         else if (!lobby.players.has(lobby.host_token)) lobby.host_token = token;
 
         player.connected = true;
         player.disconnected_at = null;
         player.away_warned = false;
+        lobby.closing_warned = false;
         player.socket_id = socket.id;
         socket.data.token = token;
         socket.join(lobbyId);
@@ -733,7 +899,7 @@ function createGameServer(options = {})
         socket.emit('chat-history', { messages: chatFor(lobby, player) });
         scheduleBroadcast(lobbyId);
 
-        // The player can be removed (left elsewhere, grace expired, kicked)
+        // The player can be gone (left elsewhere, kicked)
         // while this socket is open, so every event re-resolves it
         const currentPlayer = () => lobbies.get(lobbyId)?.players.get(token);
 
@@ -776,10 +942,7 @@ function createGameServer(options = {})
             {
                 return reply(ack, { status: 'validation_error' });
             }
-            p.latitude = latitude;
-            p.longitude = longitude;
-            p.location_last_updated = Date.now();
-            recordFix(p, p.location_last_updated);
+            moveTo(currentLobby, p, latitude, longitude, Date.now());
             // Nobody sees positions outside a game, so no need to push then
             if (currentLobby.phase === PHASE.PLAYING) scheduleBroadcast(lobbyId);
             reply(ack, { status: 'success' });
@@ -814,7 +977,7 @@ function createGameServer(options = {})
             else
             {
                 const clean = cleanSubscription(subscription);
-                if (!clean) return reply(ack, { status: 'validation_error', description: 'Not a push subscription this server accepts.' });
+                if (!clean) return reply(ack, { status: 'validation_error', description: 'Invalid notification subscription.' });
                 p.push_subscription = clean;
             }
             reply(ack, { status: 'success' });
@@ -831,16 +994,16 @@ function createGameServer(options = {})
         on('chat-send', ({ text, image, channel, reply_to: replyTo } = {}, ack, currentLobby, p) =>
         {
             const to = cleanChatChannel(channel);
-            if (!to) return reply(ack, { status: 'validation_error', description: 'There is no such chat.' });
+            if (!to) return reply(ack, { status: 'validation_error', description: 'Chat unavailable.' });
             // Named, never worked out from the sender's side: a hider caught
             // while writing must not have their message land with the seekers
             if (to !== 'all' && currentLobby.phase === PHASE.LOBBY)
             {
-                return reply(ack, { status: 'wrong_side', description: 'The seekers’ and hiders’ chats open when the game starts.' });
+                return reply(ack, { status: 'wrong_side', description: 'Team chats open when play starts.' });
             }
             if (to !== 'all' && to !== chatSide(p))
             {
-                return reply(ack, { status: 'wrong_side', description: `You’re not one of the ${to} now, so that wasn’t sent.` });
+                return reply(ack, { status: 'wrong_side', description: `Message not sent. You’ve switched sides.` });
             }
             let answered = null;
             if (replyTo !== undefined && replyTo !== null)
@@ -851,32 +1014,32 @@ function createGameServer(options = {})
                 // from before they came onto their side
                 if (!answered || (answered.channel ?? 'all') !== to || !seesChatMessage(answered, p))
                 {
-                    return reply(ack, { status: 'validation_error', description: 'That message can’t be replied to any more.' });
+                    return reply(ack, { status: 'validation_error', description: 'You can’t reply to this message anymore.' });
                 }
             }
             const hasImage = image !== undefined && image !== null;
             const picture = hasImage ? cleanChatImage(image) : null;
             if (hasImage && !picture)
             {
-                return reply(ack, { status: 'validation_error', description: 'That picture can’t be sent. Try another one.' });
+                return reply(ack, { status: 'validation_error', description: 'Can’t send picture. Choose another.' });
             }
             // With a picture the words are optional, but still checked if given
             const wordless = picture && (text === undefined || text === null || (typeof text === 'string' && !text.trim()));
             const clean = wordless ? '' : cleanChatText(text);
             if (clean === null)
             {
-                return reply(ack, { status: 'validation_error', description: `A message is 1 to ${LIMITS.chatMaxChars} characters.` });
+                return reply(ack, { status: 'validation_error', description: `Enter 1–${LIMITS.chatMaxChars} characters.` });
             }
             const now = Date.now();
             p.chat_times = (p.chat_times ?? []).filter((at) => now - at < LIMITS.chatBurstMs);
             p.chat_image_times = (p.chat_image_times ?? []).filter((at) => now - at < LIMITS.chatImageBurstMs);
             if (p.chat_times.length >= LIMITS.chatBurst)
             {
-                return reply(ack, { status: 'too_fast', description: 'You’re sending messages too quickly. Wait a moment.' });
+                return reply(ack, { status: 'too_fast', description: 'Wait before sending more messages.' });
             }
             if (picture && p.chat_image_times.length >= LIMITS.chatImageBurst)
             {
-                return reply(ack, { status: 'too_fast', description: 'You’re sending pictures too quickly. Wait a moment.' });
+                return reply(ack, { status: 'too_fast', description: 'Wait before sending more pictures.' });
             }
             p.chat_times.push(now);
 
@@ -903,7 +1066,7 @@ function createGameServer(options = {})
         {
             if (emoji !== null && !CHAT_REACTIONS.includes(emoji))
             {
-                return reply(ack, { status: 'validation_error', description: 'That isn’t a reaction this chat has.' });
+                return reply(ack, { status: 'validation_error', description: 'Unsupported reaction.' });
             }
             const index = Number.isInteger(messageId) ? currentLobby.chat.findIndex((m) => m.id === messageId) : -1;
             const message = currentLobby.chat[index];
@@ -911,13 +1074,13 @@ function createGameServer(options = {})
             // has gone: the other side's messages can't be felt for by number
             if (!message || !seesChatMessage(message, p))
             {
-                return reply(ack, { status: 'not_found', description: 'That message isn’t in the chat any more.' });
+                return reply(ack, { status: 'not_found', description: 'Message unavailable.' });
             }
             const now = Date.now();
             p.chat_react_times = (p.chat_react_times ?? []).filter((at) => now - at < LIMITS.chatReactBurstMs);
             if (p.chat_react_times.length >= LIMITS.chatReactBurst)
             {
-                return reply(ack, { status: 'too_fast', description: 'You’re reacting too quickly. Wait a moment.' });
+                return reply(ack, { status: 'too_fast', description: 'Wait before reacting again.' });
             }
             p.chat_react_times.push(now);
 
@@ -938,36 +1101,40 @@ function createGameServer(options = {})
             reply(ack, { status: 'success' });
         });
 
-        // A hider a seeker has caught: within the lobby's found range of a
-        // seeker with a recent fix, they declare it and join the seekers
-        on('found', ({ latitude, longitude } = {}, ack, currentLobby, p) =>
+        // A hider a seeker has caught: they scan the code on that seeker's
+        // phone, and join the seekers. Both must still be within the lobby's
+        // found range by a recent fix, so a picture of the code is no use
+        on('found', ({ latitude, longitude, code } = {}, ack, currentLobby, p) =>
         {
             const now = Date.now();
             const game = currentLobby.game;
             if (currentLobby.phase !== PHASE.PLAYING) return reply(ack, { status: 'wrong_phase', description: 'No game is running.' });
             if (p.is_seeker) return reply(ack, { status: 'already_seeker', description: "You're already a seeker." });
-            if (now < game.head_start_ends_at) return reply(ack, { status: 'head_start', description: 'Seekers are still waiting out the head start.' });
+            if (now < game.head_start_ends_at) return reply(ack, { status: 'head_start', description: 'Wait until the head start ends.' });
 
             // The freshest position: the one the phone sends with the request
             if (isCoordinate(latitude, 90) && isCoordinate(longitude, 180))
             {
-                p.latitude = latitude;
-                p.longitude = longitude;
-                p.location_last_updated = now;
-                recordFix(p, now);
+                moveTo(currentLobby, p, latitude, longitude, now);
             }
+            // (no code at all: a phone with an older version of the app)
+            if (!isString(code)) return reply(ack, { status: 'code_required', description: 'Scan the seeker’s code. If unavailable, reload the app.' });
+            const seeker = [...currentLobby.players.values()].find((q) => q.is_seeker && q.tag_code === code);
+            if (!seeker) return reply(ack, { status: 'wrong_code', description: 'Scan a seeker’s code from this game.' });
             const range = currentLobby.settings.found_range_m;
-            const nearest = nearestSeeker(p, currentLobby.players.values(), now);
+            const nearest = nearestSeeker(p, [seeker], now);
             if (!nearest || nearest.distance > range)
             {
-                return reply(ack, { status: 'too_far', description: `No seeker is within ${range} m of you.` });
+                return reply(ack, { status: 'too_far', description: `Get within ${range} m of the seeker. Wait for GPS updates, then rescan.` });
             }
 
-            changeSide(currentLobby, p, true);
+            // The replay changes colour at the same instant the results record.
+            changeSide(currentLobby, p, true, now);
             clearJam(p);
             game.found = [...(game.found || []), { player_id: p.player_id, name: p.name, at: now }];
             const hidersLeft = [...currentLobby.players.values()].filter((q) => !q.is_seeker).length;
-            io.to(lobbyId).emit('player-found', { player_id: p.player_id, name: p.name, hiders_left: hidersLeft });
+            // (`seeker_id`: whose code it was, so their phone can put it away)
+            io.to(lobbyId).emit('player-found', { player_id: p.player_id, name: p.name, seeker_id: seeker.player_id, hiders_left: hidersLeft });
             notifyFound(lobbyId, currentLobby, p, hidersLeft);
             endIfNoHiders(lobbyId, currentLobby, { reason: 'all_found', winner: 'seekers' });
             scheduleBroadcast(lobbyId);
@@ -986,7 +1153,7 @@ function createGameServer(options = {})
                 return reply(ack, { status: 'head_start', description: 'The seekers haven’t set off yet.' });
             }
             const status = jamStatus(currentLobby.settings, currentLobby.game, p, now);
-            if (!status.enabled) return reply(ack, { status: 'jam_off', description: 'The host turned jamming off for this game.' });
+            if (!status.enabled) return reply(ack, { status: 'jam_off', description: 'The host disabled jamming.' });
             if (status.state === 'active') return reply(ack, { status: 'already_jamming', description: 'You’re already jamming.' });
             if (status.state === 'charging') return reply(ack, { status: 'charging', description: 'Your jammer is still charging.' });
 
@@ -994,9 +1161,22 @@ function createGameServer(options = {})
             reply(ack, { status: 'success', jam: jamStatus(currentLobby.settings, currentLobby.game, p, now) });
         });
 
+        // Where everyone went, for the results screen. Only once the game is
+        // over: until then it would give every hider away
+        on('get-replay', (data, ack, currentLobby) =>
+        {
+            if (currentLobby.phase !== PHASE.ENDED || !currentLobby.replay)
+            {
+                return reply(ack, { status: 'wrong_phase', description: 'Replay opens after the game.' });
+            }
+            reply(ack, { status: 'success', replay: replayFor(currentLobby) });
+        });
+
+        // Off the list at once, but not forgotten: leaving by mistake can be
+        // undone from the home page
         on('leave-lobby', (data, ack) =>
         {
-            removePlayer(lobbyId, token);
+            setAside(lobbyId, token);
             reply(ack, { status: 'success' });
             socket.disconnect(true);
         });
@@ -1048,6 +1228,8 @@ function createGameServer(options = {})
             clearGameTimers(currentLobby);
             currentLobby.phase = PHASE.LOBBY;
             currentLobby.game = null;
+            currentLobby.replay = null;
+            currentLobby.round++;
             // Nobody is on a side between games: the next one picks its seekers
             // afresh, and what either side said in this one stays with it
             for (const p of currentLobby.players.values())
@@ -1082,6 +1264,7 @@ function createGameServer(options = {})
             const [targetToken] = findPlayer(currentLobby, playerId);
             if (!targetToken) return reply(ack, { status: 'validation_error' });
             currentLobby.host_token = targetToken;
+            currentLobby.host_owed = null; // given on purpose: nobody's to take back
             scheduleBroadcast(lobbyId);
             reply(ack, { status: 'success' });
         }, { hostOnly: true });

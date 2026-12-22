@@ -9,40 +9,54 @@
 
 const DEG = Math.PI / 180;
 
-// Below this |cos(beta)| the device is close to vertical: the top of the
-// device points near the zenith and its horizontal projection is meaningless.
-const VERTICAL_COSINE_LIMIT = 0.2;
+// Shorter than this, a direction's shadow on the ground is too small to trust
+const SHORTEST_SHADOW = 0.2;
+// How steeply the screen is held, as the sine of its tilt. Up to the first
+// (50°) the top of the screen says which way you face; from the second (75°)
+// it points at the sky, and the back of the phone does. In between, both
+const TILTING = 0.77;
+const UPRIGHT = 0.966;
 
 /**
- * Tilt-compensated compass heading of the top of the device, from an
+ * The way the person holding the phone faces, as a compass heading, from an
  * *absolute* deviceorientation event's Euler angles (degrees).
  *
- * Projects the device y-axis (through the top edge of the screen) onto the
- * horizontal plane. The y-axis is unaffected by gamma (rotation about y), so
- * only alpha and beta matter:
- *   east  = -sin(alpha)·cos(beta)
- *   north =  cos(alpha)·cos(beta)
- *   heading = atan2(east, north)
+ * Held flat or at a slant, that is where the top of the screen points. Held
+ * upright, the top points at the sky, and past upright it points behind you:
+ * then it is where the back of the phone points. The two agree in between,
+ * so raising the phone to look through it doesn't turn the heading.
+ *
+ * The axes are the columns of the spec's rotation, Z(alpha)·X(beta)·Y(gamma),
+ * as [east, north, up]. `screenAngle` is `screen.orientation.angle`: turned
+ * on its side, the top of the screen is the phone's long edge.
  *
  * Returns degrees in [0, 360), or null when the reading is unusable (missing
- * alpha, or device near-vertical where the projection degenerates — callers
- * should hold the last good heading).
+ * alpha, or the phone face down or upside down; callers should hold the last
+ * good heading).
  */
-export function headingFromEuler(alpha, beta)
+export function headingFromEuler(alpha, beta, gamma = 0, screenAngle = 0)
 {
     if (alpha == null) return null;
 
-    const a = alpha * DEG;
-    const b = (beta ?? 0) * DEG;
+    const [sinA, cosA] = [Math.sin(alpha * DEG), Math.cos(alpha * DEG)];
+    const [sinB, cosB] = [Math.sin((beta ?? 0) * DEG), Math.cos((beta ?? 0) * DEG)];
+    const [sinG, cosG] = [Math.sin((gamma ?? 0) * DEG), Math.cos((gamma ?? 0) * DEG)];
+    const right = [cosA * cosG - sinA * sinB * sinG, sinA * cosG + cosA * sinB * sinG, -cosB * sinG];
+    const top = [-sinA * cosB, cosA * cosB, sinB];
+    const back = [-cosA * sinG - sinA * sinB * cosG, -sinA * sinG + cosA * sinB * cosG, -cosB * cosG];
 
-    const cosB = Math.cos(b);
-    if (Math.abs(cosB) < VERTICAL_COSINE_LIMIT) return null;
+    const turn = (screenAngle || 0) * DEG;
+    const up = top.map((part, i) => part * Math.cos(turn) + right[i] * Math.sin(turn));
 
-    const east = -Math.sin(a) * cosB;
-    const north = Math.cos(a) * cosB;
+    // How much the back of the phone counts: eased in as the screen is
+    // raised, and alone once it leans past upright (the back points up)
+    const raised = Math.min(1, Math.max(0, (up[2] - TILTING) / (UPRIGHT - TILTING)));
+    const share = up[2] > 0 && back[2] > 0 ? 1 : raised * raised * (3 - 2 * raised);
+    const east = up[0] * (1 - share) + back[0] * share;
+    const north = up[1] * (1 - share) + back[1] * share;
 
-    const heading = Math.atan2(east, north) / DEG;
-    return (heading + 360) % 360;
+    if (Math.hypot(east, north) < SHORTEST_SHADOW) return null;
+    return (Math.atan2(east, north) / DEG + 360) % 360;
 }
 
 /**

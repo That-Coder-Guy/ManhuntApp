@@ -2,7 +2,7 @@
 // server pushing to players who aren't looking when someone is found, and the
 // service worker showing the notice and taking a tap to the lobby.
 import { readFileSync, existsSync } from 'node:fs';
-import { BASE, SHOT, makePlayer, passGate, rename, createLobby, join, startGame } from '../lib/helpers.mjs';
+import { BASE, SHOT, makePlayer, passGate, rename, createLobby, join, startGame, tag } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 
 // The runner's server records each push here instead of sending it (run.mjs)
@@ -72,9 +72,7 @@ await priya.evaluate(() => {
 await priya.waitForTimeout(500);
 const before = pushes().length;
 await maya.waitForFunction(() => { const b = document.querySelector('[data-testid="found-btn"]'); return b && !b.hasAttribute('disabled') && !b.classList.contains('button-disabled'); }, null, { timeout: 8000 });
-await maya.locator('[data-testid="found-btn"]').click();
-await maya.waitForSelector('ion-alert.found-alert');
-await maya.locator('ion-alert.found-alert button:has-text("I’ve been found")').click();
+await tag(maya, host.page);
 await host.page.waitForTimeout(2500);
 const sent = pushes().slice(before);
 check(sent.length === 1 && sent[0].endpoint.endsWith('/test-priya') && sent[0].payload.title === 'Maya was found',

@@ -52,7 +52,7 @@ const pickSeekers = (players) =>
 
 before(async () => {
     if (skip) return;
-    game = createGameServer({ distDir: null, broadcastIntervalMs: 20, blurRecheckMs: 100, maxPlayersPerLobby: 3, cleanupIntervalMs: 60_000, push: fakePush, pickSeekers });
+    game = createGameServer({ distDir: null, broadcastIntervalMs: 20, maxPlayersPerLobby: 3, cleanupIntervalMs: 60_000, push: fakePush, pickSeekers });
     await new Promise((resolve) => game.server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${game.server.address().port}`;
 });
@@ -188,7 +188,7 @@ test('caps players per lobby', { skip }, async () => {
     assert.equal(fourth.data.status, 'lobby_full');
 });
 
-test('leaving removes the player, and the last one out removes the lobby', { skip }, async () => {
+test('leaving takes the player off the list, but they can come back as they were', { skip }, async () => {
     const { body } = await createLobby();
     const a = await join({ lobby_id: body.lobby_id });
     const b = await join({ lobby_id: body.lobby_id });
@@ -196,11 +196,20 @@ test('leaving removes the player, and the last one out removes the lobby', { ski
     assert.equal((await ack(a.socket, 'leave-lobby', {})).status, 'success');
     assert.equal(game.lobbies.get(body.lobby_id).players.size, 1);
 
-    // A stale token is not resumable after leaving
     const resumed = await join({ lobby_id: body.lobby_id, player_token: a.data.player_token });
-    assert.equal(resumed.data.status, 'invalid_player_token');
+    assert.equal(resumed.event, 'joined');
+    assert.equal(resumed.data.player_id, a.data.player_id);
+    assert.deepEqual(resumed.data.state.players.map((p) => p.player_id), [1, 2], 'in their old place on the list');
+    assert.equal(me(resumed).is_host, true, 'and host again');
 
+    // The last one out doesn't close it at once: it has the usual minutes
+    await ack(resumed.socket, 'leave-lobby', {});
     await ack(b.socket, 'leave-lobby', {});
+    const lobby = game.lobbies.get(body.lobby_id);
+    game.cleanupExpired();
+    assert.equal(game.lobbies.has(body.lobby_id), true);
+    for (const player of lobby.away.values()) player.disconnected_at -= 6 * 60_000;
+    game.cleanupExpired();
     assert.equal(game.lobbies.has(body.lobby_id), false);
 });
 
@@ -507,6 +516,15 @@ async function foundGame() {
     return { lobbyId, host, near, far };
 }
 
+// Scan a seeker's code and be tagged: the nearest seeker's, unless given one
+function beTagged(joined, where, by = null) {
+    const lobby = [...game.lobbies.values()].find((l) => l.players.has(joined.data.player_token));
+    const seekers = [...lobby.players.values()].filter((p) => p.is_seeker);
+    const away = (p) => Math.hypot(p.latitude - where.latitude, p.longitude - where.longitude);
+    const seeker = by ? lobby.players.get(by.data.player_token) : seekers.sort((a, b) => away(a) - away(b))[0];
+    return ack(joined.socket, 'found', { ...where, code: seeker?.tag_code });
+}
+
 // The next state a hider gets once the game is on
 const hiderState = (socket) => nextState(socket, (s) => s.phase === 'playing' && s.seeker_info);
 
@@ -566,35 +584,71 @@ test('with seeker info off, hiders learn nothing about the seekers', { skip }, a
     assert.deepEqual(seen.seeker_info, { mode: 'none' });
     assert.ok(seen.players.filter((p) => p.is_seeker).every((p) => p.latitude === null));
     // Finding still works: the server checks the distance itself
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(near, NEAR)).status, 'success');
 });
 
 test('a hider within the found range of a seeker can declare themselves found', { skip }, async () => {
     const { lobbyId, host, near, far } = await foundGame();
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'wrong_phase', 'not before the game');
+    assert.equal((await beTagged(near, NEAR)).status, 'wrong_phase', 'not before the game');
     await ack(host.socket, 'start-game');
 
-    assert.equal((await ack(host.socket, 'found', SEEKER)).status, 'already_seeker');
-    const tooFar = await ack(far.socket, 'found', FAR);
+    assert.equal((await beTagged(host, SEEKER)).status, 'already_seeker');
+    const tooFar = await beTagged(far, FAR);
     assert.equal(tooFar.status, 'too_far');
     assert.match(tooFar.description, /50 m/);
 
     const told = new Promise((resolve) => host.socket.once('player-found', resolve));
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'success');
-    assert.deepEqual(await told, { player_id: near.data.player_id, name: game.lobbies.get(lobbyId).players.get(near.data.player_token).name, hiders_left: 1 });
+    assert.equal((await beTagged(near, NEAR)).status, 'success');
+    assert.deepEqual(await told, { player_id: near.data.player_id, name: game.lobbies.get(lobbyId).players.get(near.data.player_token).name, seeker_id: host.data.player_id, hiders_left: 1 });
     const lobby = game.lobbies.get(lobbyId);
     assert.equal(lobby.players.get(near.data.player_token).is_seeker, true, 'the found hider joins the seekers');
     assert.equal(lobby.phase, 'playing', 'one hider is still out');
     assert.deepEqual(lobby.game.found.map((f) => f.player_id), [near.data.player_id]);
 });
 
+test('being tagged takes the code off the seeker\'s own phone', { skip }, async () => {
+    const { lobbyId, host, near, far } = await foundGame();
+    const codeSent = nextState(host.socket, (s) => s.phase === 'playing' && s.tag_code);
+    const nearSees = hiderState(near.socket);
+    await ack(host.socket, 'start-game');
+    const { tag_code: code } = await codeSent;
+    const lobby = game.lobbies.get(lobbyId);
+    assert.match(code, /^[0-9A-F]{20}$/);
+    assert.equal(JSON.stringify(await nearSees).includes(code), false, 'a hider\'s phone is never sent it');
+
+    // Near enough, but without the code there is no tag
+    for (const [sent, status] of [[undefined, 'code_required'], [{ a: 1 }, 'code_required'], ['', 'code_required'], ['0'.repeat(20), 'wrong_code'], [code.toLowerCase(), 'wrong_code']]) {
+        assert.equal((await ack(near.socket, 'found', { ...NEAR, code: sent })).status, status, String(sent));
+    }
+    assert.equal(lobby.players.get(near.data.player_token).is_seeker, false);
+
+    // With it: tagged, and now a seeker with a code of their own
+    const mine = nextState(near.socket, (s) => s.tag_code);
+    assert.equal((await ack(near.socket, 'found', { ...NEAR, code })).status, 'success');
+    const own = (await mine).tag_code;
+    assert.notEqual(own, code);
+
+    // It is the seeker whose code it is who has to be near, not just any
+    await ack(near.socket, 'update-location', FAR);
+    assert.equal((await ack(far.socket, 'found', { ...FAR, code })).status, 'too_far', 'a picture of the code, from far away');
+    assert.equal((await ack(far.socket, 'found', { ...FAR, code: own })).status, 'success');
+
+    // A code is for one game only, and nobody has one between games
+    await ack(host.socket, 'reset-game');
+    seek(host);
+    const again = nextState(host.socket, (s) => s.phase === 'playing' && s.tag_code);
+    await ack(host.socket, 'start-game');
+    assert.notEqual((await again).tag_code, code);
+    assert.equal((await ack(near.socket, 'found', { ...NEAR, code })).status, 'wrong_code');
+});
+
 test('the last hider found ends the game, and back in the lobby nobody is on a side', { skip }, async () => {
     const { lobbyId, host, near, far } = await foundGame();
     await ack(host.socket, 'start-game');
-    await ack(near.socket, 'found', NEAR);
+    await beTagged(near, NEAR);
     // The phone's own position comes with the request: walking up counts
     const ended = nextState(host.socket, (s) => s.phase === 'ended');
-    assert.equal((await ack(far.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(far, NEAR)).status, 'success');
     const state = await ended;
     assert.deepEqual(state.game.result, { reason: 'all_found', winner: 'seekers' });
     assert.deepEqual(state.game.found.map((f) => f.player_id), [near.data.player_id, far.data.player_id]);
@@ -616,7 +670,7 @@ test('a found hider who leaves keeps their place, time and name in the results',
     const without = (count) => nextState(host.socket, (s) => s.players.length === count);
 
     // A find is kept with the name the hider had
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(near, NEAR)).status, 'success');
     const first = game.lobbies.get(lobbyId).game.found[0];
     assert.deepEqual([first.player_id, first.name], [maya, 'Maya']);
 
@@ -630,7 +684,7 @@ test('a found hider who leaves keeps their place, time and name in the results',
 
     // The game ends; a name changed since the find is the one they leave with
     const ended = nextState(host.socket, (s) => s.phase === 'ended');
-    assert.equal((await ack(far.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(far, NEAR)).status, 'success');
     const second = (await ended).game.found[1];
     assert.deepEqual([second.player_id, second.name], [priya, 'Priya']);
     await ack(far.socket, 'update-player', { name: 'Priya P' });
@@ -648,7 +702,7 @@ test('a found hider who leaves keeps their place, time and name in the results',
     await ack(again.socket, 'update-location', NEAR);
     await ack(host.socket, 'update-location', SEEKER);
     await ack(host.socket, 'start-game');
-    assert.equal((await ack(again.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(again, NEAR)).status, 'success');
     gone = without(1);
     await ack(host.socket, 'kick-player', { player_id: again.data.player_id });
     state = await gone;
@@ -660,21 +714,21 @@ test('finding waits out the head start and needs a recent seeker fix', { skip },
     const { lobbyId, host, near } = await foundGame();
     await ack(host.socket, 'update-settings', { settings: { head_start_s: 60 } });
     await ack(host.socket, 'start-game');
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'head_start');
+    assert.equal((await beTagged(near, NEAR)).status, 'head_start');
 
     const lobby = game.lobbies.get(lobbyId);
     lobby.game.head_start_ends_at = Date.now() - 1;
     lobby.players.get(host.data.player_token).location_last_updated = Date.now() - 3 * 60 * 1000;
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'too_far', "a seeker's stale fix doesn't count");
+    assert.equal((await beTagged(near, NEAR)).status, 'too_far', "a seeker's stale fix doesn't count");
     await ack(host.socket, 'update-location', SEEKER);
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(near, NEAR)).status, 'success');
 });
 
 test('the host can widen the found range', { skip }, async () => {
     const { host, far } = await foundGame();
     await ack(host.socket, 'update-settings', { settings: { found_range_m: 250 } });
     await ack(host.socket, 'start-game');
-    assert.equal((await ack(far.socket, 'found', FAR)).status, 'success', '220 m counts within 250 m');
+    assert.equal((await beTagged(far, FAR)).status, 'success', '220 m counts within 250 m');
 });
 
 test('a game with no hiders left ends: moved by the host, or gone', { skip }, async () => {
@@ -686,7 +740,7 @@ test('a game with no hiders left ends: moved by the host, or gone', { skip }, as
 
     ({ lobbyId, host, near, far } = await foundGame());
     await ack(host.socket, 'start-game');
-    await ack(near.socket, 'found', NEAR);
+    await beTagged(near, NEAR);
     await ack(far.socket, 'leave-lobby');
     assert.equal(game.lobbies.get(lobbyId).phase, 'ended');
     assert.deepEqual(game.lobbies.get(lobbyId).game.result, { reason: 'no_hiders', winner: null });
@@ -764,7 +818,7 @@ test('jamming can be turned off, ends when a hider is found, and starts over for
     maya.jam_ready_at = Date.now() - 1;
     assert.equal((await ack(near.socket, 'jam')).status, 'success');
     const found = nextState(host.socket, (s) => entry(s, near).is_seeker);
-    assert.equal((await ack(near.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(near, NEAR)).status, 'success');
     assert.equal(entry(await found, near).jammed_until, null);
     assert.equal(maya.jam_until, undefined);
 
@@ -784,11 +838,9 @@ test('jamming can be turned off, ends when a hider is found, and starts over for
 
 const { distanceMeters, seesChatMessage } = require('../server/game.js');
 
-test('a still hider is shown as an area, a moving one exactly, and a stopped one as an area again', { skip }, async () => {
+test('a hider is shown as an area of one size, standing still or running', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
     const hider = await join({ lobby_id: lobbyId });
-    const lobby = game.lobbies.get(lobbyId);
-    const maya = lobby.players.get(hider.data.player_token);
     seek(host);
     await ack(host.socket, 'update-location', SEEKER);
     await ack(hider.socket, 'update-location', NEAR);
@@ -813,30 +865,84 @@ test('a still hider is shown as an area, a moving one exactly, and a stopped one
         assert.deepEqual([seen.latitude, seen.longitude, seen.uncertainty_m], [still.latitude, still.longitude, 25]);
     }
 
-    // She has been running north at 3 m/s for the last minute (what her phone would have sent):
-    // faster than an 11-minute mile
-    const walked = (secondsAgo) => ({ latitude: NEAR.latitude + ((60 - secondsAgo) * 3) / 111_195, longitude: NEAR.longitude });
-    const now = Date.now();
-    maya.fixes = [60, 50, 40, 30, 20, 10].map((ago) => ({ ...walked(ago), at: now - ago * 1000 }));
-    const moving = nextState(host.socket, (s) => entry(s, hider).uncertainty_m === 0);
-    await ack(hider.socket, 'update-location', walked(0));
-    assert.deepEqual([entry(await moving, hider).latitude, entry(await moving, hider).longitude], [walked(0).latitude, walked(0).longitude], 'exact while she runs');
-
-    // She stopped there eleven seconds ago, and her phone has sent nothing
-    // since (a phone standing still may not). Nobody else does anything
-    // either: the server looks again by itself, and she is an area again
-    const later = Date.now();
-    maya.fixes = [60, 50, 40, 30, 20, 11].map((ago) => ({ ...walked(ago - 11), at: later - ago * 1000 }));
-    const stopped = entry(await nextState(host.socket, (s) => entry(s, hider).uncertainty_m === 25), hider);
-    assert.ok(distanceMeters(stopped, walked(0)) <= 25);
-    assert.notEqual(stopped.latitude, walked(0).latitude);
-    // And once she is, the server stops looking
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    assert.equal(lobby.blurTimer, null);
+    // She runs 200 m north, 4 m at a time: an area of the same size all the
+    // way, which always holds her and never sits on her
+    const points = new Set();
+    for (let metres = 4; metres <= 200; metres += 4) {
+        const at = { latitude: NEAR.latitude + metres / 111_195, longitude: NEAR.longitude };
+        const sent = Date.now();
+        const next = nextState(host.socket, (s) => entry(s, hider).location_last_updated >= sent);
+        await ack(hider.socket, 'update-location', at);
+        const seen = entry(await next, hider);
+        assert.equal(seen.uncertainty_m, 25, `${metres} m along`);
+        assert.ok(distanceMeters(seen, at) <= 25 && distanceMeters(seen, at) > 0.001, `${metres} m along: ${distanceMeters(seen, at)} m off`);
+        points.add(`${seen.latitude},${seen.longitude}`);
+    }
+    assert.ok(points.size > 1 && points.size < 50, `she walks out of some circles, but isn't followed step by step: ${points.size}`);
 
     // Finding is unaffected: it goes by her real position
     await ack(hider.socket, 'update-location', NEAR);
-    assert.equal((await ack(hider.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(hider, NEAR)).status, 'success');
+});
+
+test('nothing a seeker or another hider is sent gives away where a still hider is', { skip }, async () => {
+    const { lobbyId, host } = await hostedLobby();
+    const maya = await join({ lobby_id: lobbyId });
+    const priya = await join({ lobby_id: lobbyId });
+    seek(host);
+    // (a spot that shares no coordinate with anyone else's)
+    const SPOT = { latitude: NEAR.latitude + 0.0000123, longitude: NEAR.longitude + 0.0000321 };
+    // The play area's edge runs right through where Maya stands
+    const edge = [[SPOT.latitude, -96.59], [SPOT.latitude, -96.57], [39.18, -96.57], [39.18, -96.59]].map(([latitude, longitude]) => ({ latitude, longitude }));
+    assert.equal((await ack(host.socket, 'update-settings', { settings: { geofence: { points: edge } } })).status, 'success');
+    // Everything either phone receives, whatever the message
+    const sent = { seeker: [], hider: [] };
+    host.socket.onAny((event, ...args) => sent.seeker.push([event, args]));
+    priya.socket.onAny((event, ...args) => sent.hider.push([event, args]));
+
+    await ack(host.socket, 'update-location', SEEKER);
+    await ack(priya.socket, 'update-location', FAR);
+    await ack(maya.socket, 'update-location', SPOT);
+    const started = nextState(host.socket, (s) => s.phase === 'playing' && entry(s, maya).latitude !== null);
+    await ack(host.socket, 'start-game');
+    await started;
+    // She has stood there a while; now her GPS wobbles, over the edge and back
+    const track = game.lobbies.get(lobbyId).players.get(maya.data.player_token).track;
+    Object.assign(track, { settled: true, since: Date.now() - 10 * 60_000, last: Date.now() });
+    const real = [SPOT];
+    for (let i = 0; i < 40; i++) {
+        const at = { latitude: SPOT.latitude + 0.00004 * Math.sin(i * 1.3) + 0.000001, longitude: SPOT.longitude + 0.00005 * Math.cos(i * 2.1) };
+        real.push(at);
+        await ack(maya.socket, 'update-location', at);
+        await new Promise((resolve) => setTimeout(resolve, 22));
+    }
+    // Things seekers can do that answer them
+    const answers = [await ack(host.socket, 'update-location', SEEKER), await ack(host.socket, 'update-settings', { settings: { hider_blur_m: 20 } }), await ack(host.socket, 'found', { code: 'X' })];
+    assert.equal(answers[1].status, 'wrong_phase', 'the radius and the play area cannot be changed mid-game to hunt for her');
+    sent.seeker.push(['answers', answers]);
+
+    for (const [who, messages] of Object.entries(sent)) {
+        const entries = messages.filter(([event]) => event === 'lobby-state').map(([, [s]]) => s)
+            .filter((s) => s.phase === 'playing').map((s) => entry(s, maya));
+        assert.ok(entries.length > 20, `${who}: ${entries.length} updates`);
+        // One point, one radius and one side of the edge, through all that wobble
+        assert.equal(new Set(entries.map((e) => [e.latitude, e.longitude, e.uncertainty_m, e.out_of_bounds].join())).size, 1, who);
+        // Nothing else about her: a field added later has to be thought about here
+        assert.deepEqual(Object.keys(entries[0]).sort(), ['avatar_rev', 'connected', 'is_host', 'is_seeker', 'jammed_until', 'latitude',
+            'location_last_updated', 'longitude', 'name', 'out_of_bounds', 'player_id', 'uncertainty_m'], who);
+        // And her own coordinates are in no message at all, under any name
+        // (the play area's corners share her latitude here, on purpose)
+        const walk = (value, path, visit) => {
+            if (path.endsWith('.geofence')) return;
+            if (value && typeof value === 'object') for (const [key, inner] of Object.entries(value)) walk(inner, `${path}.${key}`, visit);
+            else visit(value, path);
+        };
+        walk(messages, who, (value, path) => {
+            const number = Number.parseFloat(value);
+            for (const at of real) assert.ok(number !== at.latitude && number !== at.longitude, `${path} is hers: ${value}`);
+            if (/distance|bearing|accuracy|speed/i.test(path) && typeof value === 'number') assert.match(path, /seeker_info/, `${path}: ${value}`);
+        });
+    }
 });
 
 test('a jam hides even the vague position, and exact mode is still exact', { skip }, async () => {
@@ -868,7 +974,7 @@ test('a jam hides even the vague position, and exact mode is still exact', { ski
 });
 
 test('hiders see each other as the seekers see them, and no better', { skip }, async () => {
-    // A lobby at the defaults: a still hider is an area to the seekers. With a head start
+    // A lobby at the defaults: a hider is an area to the seekers. With a head start
     const { lobbyId, host } = await hostedLobby();
     const maya = await join({ lobby_id: lobbyId });
     const priya = await join({ lobby_id: lobbyId });
@@ -907,12 +1013,128 @@ test('hiders see each other as the seekers see them, and no better', { skip }, a
 
     // So when Maya is found and joins the seekers, she has learned nothing they didn't have
     const asSeeker = nextState(maya.socket, (s) => entry(s, maya).is_seeker);
-    await ack(maya.socket, 'found', NEAR);
+    await beTagged(maya, NEAR);
     assert.deepEqual(where(await asSeeker).slice(0, 3), where(await seekerSees).slice(0, 3));
     assert.equal((await asSeeker).jam, undefined);
 });
 
 // ---- Chat ----
+
+test('the replay is kept through a game and given to everyone once it is over, never before', { skip }, async () => {
+    const { lobbyId, host, near, far } = await foundGame();
+    const lobby = game.lobbies.get(lobbyId);
+    await ack(near.socket, 'update-player', { name: 'Maya' });
+    await ack(far.socket, 'update-player', { name: 'Priya' });
+    const [seeker, maya, priya] = [host, near, far].map((one) => one.data.player_id);
+    const track = (replay, id) => replay.players.find((one) => one.player_id === id);
+
+    // Nothing before a game, and nothing while one runs, for the host either
+    for (const one of [host, near]) assert.equal((await ack(one.socket, 'get-replay')).status, 'wrong_phase');
+    assert.equal(lobby.replay, null);
+    await ack(host.socket, 'start-game');
+    for (const one of [host, near, far]) assert.equal((await ack(one.socket, 'get-replay')).status, 'wrong_phase', 'it would give every hider away');
+
+    // Maya walks north, then jams; Priya stays where she is
+    const WALK = [39.1904, 39.1906, 39.1908].map((latitude) => ({ latitude, longitude: -96.5801 }));
+    for (const step of WALK) await ack(near.socket, 'update-location', step);
+    lobby.players.get(near.data.player_token).jam_ready_at = Date.now() - 1;
+    const jammed = await ack(near.socket, 'jam');
+    assert.equal(jammed.status, 'success');
+    const HIDDEN = { latitude: 39.1912, longitude: -96.5801 };
+    await ack(near.socket, 'update-location', HIDDEN);
+    await ack(far.socket, 'update-location', { latitude: FAR.latitude + 0.00001, longitude: FAR.longitude });
+
+    // None of it is in what a seeker is sent while the game is on
+    const during = nextState(host.socket);
+    await ack(host.socket, 'update-location', { latitude: SEEKER.latitude, longitude: SEEKER.longitude + 0.0001 });
+    const sent = JSON.stringify(await during);
+    assert.ok(!sent.includes('replay') && !sent.includes(String(HIDDEN.latitude)), 'no replay, and not where the jammed hider is');
+
+    // Priya walks up to the seeker and is caught, then the host ends it
+    assert.equal((await beTagged(far, NEAR)).status, 'success');
+    const ended = nextState(near.socket, (s) => s.phase === 'ended');
+    await ack(host.socket, 'end-game');
+    const over = await ended;
+    assert.ok(!JSON.stringify(over).includes('replay'), 'the replay isn\'t pushed to anyone: phones ask for it');
+
+    // Now everyone can have it: hiders and seekers alike
+    const answers = await Promise.all([host, near, far].map((one) => ack(one.socket, 'get-replay')));
+    for (const answer of answers) assert.equal(answer.status, 'success');
+    assert.deepEqual(answers[1].replay, answers[0].replay);
+    const { replay } = answers[0];
+    assert.equal(replay.started_at, over.game.started_at);
+    assert.deepEqual(replay.players.map((one) => one.player_id).sort(), [seeker, maya, priya].sort());
+    const length = over.game.ended_at - over.game.started_at;
+    for (const one of replay.players)
+    {
+        assert.deepEqual(Object.keys(one).sort(), ['jams', 'name', 'player_id', 'points', 'sides']);
+        assert.equal(one.points[0][0], 0, 'everyone starts where they were when the game began');
+        for (const [at] of one.points) assert.ok(at >= 0 && at <= length);
+    }
+
+    // Maya: her whole way, real positions, the jammed stretch included
+    const hers = track(replay, maya);
+    assert.equal(hers.name, 'Maya');
+    assert.deepEqual(hers.points.map(([, latitude, longitude]) => [latitude, longitude]),
+        [NEAR, ...WALK, HIDDEN].map((where) => [where.latitude, where.longitude]));
+    assert.deepEqual(hers.sides, [[0, false]], 'a hider throughout');
+    assert.equal(hers.jams.length, 1);
+    assert.equal(hers.jams[0][1], jammed.jam.until - replay.started_at);
+    assert.ok(hers.jams[0][0] >= hers.points[3][0] && hers.jams[0][0] <= hers.points[4][0], 'jammed between those two fixes');
+
+    // Priya: a hider until she was caught, a seeker from then. Three points:
+    // where she began, the last fix of her standing there, and where she was caught
+    const theirs = track(replay, priya);
+    assert.equal(theirs.sides.length, 2);
+    assert.deepEqual([theirs.sides[0], theirs.sides[1][1]], [[0, false], true]);
+    assert.equal(theirs.sides[1][0], over.game.found[0].at - replay.started_at, 'at the moment of the find');
+    assert.equal(theirs.points.length, 3);
+    assert.deepEqual(theirs.points[2].slice(1), [NEAR.latitude, NEAR.longitude]);
+    assert.ok(theirs.points[2][0] <= theirs.sides[1][0], 'she is there by the time she turns seeker');
+    assert.deepEqual(track(replay, seeker).sides, [[0, true]]);
+    assert.equal(track(replay, seeker).points.length, 2, 'the seeker moved once');
+
+    // Someone who leaves the results is still in it, under the name they left with
+    await ack(near.socket, 'update-player', { name: 'Maya M' });
+    const gone = nextState(host.socket, (s) => s.players.length === 2);
+    await ack(near.socket, 'leave-lobby');
+    await gone;
+    const after = (await ack(far.socket, 'get-replay')).replay;
+    assert.equal(track(after, maya).name, 'Maya M');
+    assert.equal(track(after, maya).points.length, 5);
+
+    // Back in the lobby it is gone, and the next game starts a new one
+    await ack(host.socket, 'reset-game');
+    assert.equal(lobby.replay, null);
+    assert.equal((await ack(host.socket, 'get-replay')).status, 'wrong_phase');
+    seek(host);
+    await ack(host.socket, 'start-game');
+    await ack(host.socket, 'end-game');
+    const next = (await ack(host.socket, 'get-replay')).replay;
+    assert.deepEqual(next.players.map((one) => one.player_id).sort(), [seeker, priya].sort(), 'only who is in this game');
+    for (const one of next.players) assert.equal(one.points.length, 1, 'and only this game\'s positions');
+    assert.deepEqual(track(next, priya).sides, [[0, false]], 'on the side they are on in this one');
+});
+
+test('a player with no position has an empty track, and one who joins midway starts when they came', { skip }, async () => {
+    const { lobbyId, host } = await hostedLobby();
+    const quiet = await join({ lobby_id: lobbyId });
+    seek(host);
+    await ack(host.socket, 'update-location', SEEKER);
+    await ack(host.socket, 'start-game');
+    const late = await join({ lobby_id: lobbyId });
+    await ack(late.socket, 'update-location', FAR);
+    await ack(host.socket, 'end-game');
+    const { replay } = await ack(quiet.socket, 'get-replay');
+    const track = (id) => replay.players.find((one) => one.player_id === id);
+    assert.deepEqual(track(quiet.data.player_id).points, [], 'nobody knew where they were');
+    assert.equal(track(quiet.data.player_id).sides.length, 1);
+    const theirs = track(late.data.player_id);
+    assert.equal(theirs.points.length, 1);
+    assert.ok(theirs.points[0][0] >= 0);
+    assert.deepEqual(theirs.points[0].slice(1), [FAR.latitude, FAR.longitude]);
+    assert.equal(theirs.sides[0][0], theirs.points[0][0], 'their side from when they were first somewhere');
+});
 
 test('everyone in the lobby shares one chat, and a newcomer gets what was said', { skip }, async () => {
     const { lobbyId, host } = await hostedLobby();
@@ -1021,7 +1243,7 @@ test('each side has a chat of its own, which the other side is never sent', { sk
     lobby.players.get(maya.data.player_token).chat_times = [];
     await ack(host.socket, 'chat-send', { text: 'she is near the library', channel: 'seekers' });
     let fresh = history(maya.socket);
-    assert.equal((await ack(maya.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(maya, NEAR)).status, 'success');
     assert.deepEqual(await fresh, ['hello all']);
     got.get(maya).length = 0;
     await ack(priya.socket, 'chat-send', { text: 'they got Maya', channel: 'hiders' });
@@ -1169,7 +1391,7 @@ test('a reply names a message of the same chat, and reactions go only to who has
     // A hider who is caught: the hiders' messages are no longer hers to react
     // to, and what the seekers said before she joined them never was
     lobby.players.get(maya.data.player_token).chat_times = [];
-    assert.equal((await ack(maya.socket, 'found', NEAR)).status, 'success');
+    assert.equal((await beTagged(maya, NEAR)).status, 'success');
     assert.equal((await ack(maya.socket, 'chat-react', { message_id: plan.id, emoji: '❤️' })).status, 'not_found');
     assert.equal((await ack(maya.socket, 'chat-react', { message_id: hunt.id, emoji: '❤️' })).status, 'not_found');
     assert.equal((await say(maya, { text: 'so that was the plan', channel: 'seekers', reply_to: hunt.id })).status, 'validation_error');
@@ -1333,7 +1555,7 @@ test('a find is pushed to the other players who are not looking at the app', { s
     await ack(host.socket, 'start-game');
 
     pushed.length = 0;
-    await ack(near.socket, 'found', NEAR);
+    await beTagged(near, NEAR);
     await new Promise((r) => setTimeout(r, 50));
     const name = game.lobbies.get(lobbyId).players.get(near.data.player_token).name;
     assert.deepEqual(pushed.map((p) => p.endpoint), ['https://web.push.apple.com/far'],
@@ -1345,7 +1567,7 @@ test('a find is pushed to the other players who are not looking at the app', { s
     // The host locks their phone too; the last find says everyone is found
     await ack(host.socket, 'set-visibility', { visible: false });
     pushed.length = 0;
-    await ack(far.socket, 'found', NEAR);
+    await beTagged(far, NEAR);
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(pushed.map((p) => p.endpoint), ['https://web.push.apple.com/host']);
     assert.equal(pushed[0].payload.title, 'Everyone was found');
@@ -1377,7 +1599,7 @@ test('a player away from the app is reminded shortly before being removed', { sk
     assert.equal(sent().length, 1, 'reminded once the end is near');
     assert.deepEqual(sent()[0].payload, {
         title: 'Still playing in Hosted?',
-        body: "Open Manhunt within 1 minute or you'll be taken out of the lobby.",
+        body: "Open Manhunt within 1 minute or you’ll be removed from the player list.",
         url: `/lobby/${lobbyId}`,
         tag: `manhunt-${lobbyId}-away`
     });
@@ -1401,12 +1623,169 @@ test('a player away from the app is reminded shortly before being removed', { sk
     assert.ok(host.socket.connected);
 });
 
+// ---------- Coming back ----------
+
+// Drop a player's connection, as if they had been gone this long
+async function drop(lobbyId, joined, minutes) {
+    const player = game.lobbies.get(lobbyId).players.get(joined.data.player_token);
+    joined.socket.disconnect();
+    await new Promise((r) => setTimeout(r, 50));
+    player.disconnected_at = Date.now() - minutes * 60_000;
+    return player;
+}
+const resume = (lobbyId, joined) => join({ lobby_id: lobbyId, player_token: joined.data.player_token });
+const sessions = async (asked) => (await (await fetch(`${base}/manhunt-api/sessions`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(asked)
+})).json());
+
+test('a player who drops out of a game is kept in it, as they were, until it ends', { skip }, async () => {
+    const { lobbyId, host, near, far } = await foundGame();
+    const lobby = game.lobbies.get(lobbyId);
+    await ack(near.socket, 'update-player', { name: 'Maya' });
+    await ack(near.socket, 'push-subscribe', { subscription: subscription('maya') });
+    await ack(host.socket, 'start-game');
+    await beTagged(near, NEAR); // a seeker now
+    pushed.length = 0;
+
+    const player = await drop(lobbyId, near, 4);
+    game.cleanupExpired();
+    assert.equal(pushed.length, 1);
+    assert.match(pushed[0].payload.body, /Your spot is saved this round/, 'the reminder doesn\'t threaten what won\'t happen');
+    player.disconnected_at = Date.now() - 45 * 60_000;
+    const before = { ...player };
+    game.cleanupExpired();
+    assert.equal(lobby.players.get(near.data.player_token), player, 'still in after 45 minutes');
+
+    const back = await resume(lobbyId, near);
+    assert.equal(back.data.player_id, near.data.player_id);
+    const { name, is_seeker, latitude, side_from } = player;
+    assert.deepEqual({ name, is_seeker, latitude, side_from },
+        { name: 'Maya', is_seeker: true, latitude: before.latitude, side_from: before.side_from });
+
+    // Gone for long when the round ends: forgotten then. Only just gone: not
+    await drop(lobbyId, back, 6);
+    await drop(lobbyId, far, 1);
+    await ack(host.socket, 'end-game');
+    assert.equal((await resume(lobbyId, near)).data.status, 'invalid_player_token');
+    assert.equal((await resume(lobbyId, far)).event, 'joined');
+});
+
+test('the round timer running out is what forgets them', { skip }, async () => {
+    const { lobbyId, host, near } = await foundGame();
+    await ack(host.socket, 'update-settings', { settings: { time_limit_s: 60 } });
+    await ack(host.socket, 'start-game');
+    const lobby = game.lobbies.get(lobbyId);
+    await drop(lobbyId, near, 30);
+    game.cleanupExpired();
+    assert.equal(lobby.players.has(near.data.player_token), true);
+    const ended = nextState(host.socket, (s) => s.phase === 'ended');
+    lobby.endTimer._onTimeout(); // the clock reaches zero
+    assert.deepEqual((await ended).game.result, { reason: 'time_up', winner: 'hiders' });
+    assert.equal(lobby.players.has(near.data.player_token), false);
+});
+
+test('a lobby everyone has dropped from is lost after five minutes, even mid-game', { skip }, async () => {
+    const { lobbyId, host, near, far } = await foundGame();
+    await ack(far.socket, 'push-subscribe', { subscription: subscription('far') });
+    await ack(host.socket, 'start-game');
+    await drop(lobbyId, host, 30);
+    const last = await drop(lobbyId, near, 4);
+    await drop(lobbyId, far, 20);
+    pushed.length = 0;
+    game.cleanupExpired();
+    assert.equal(game.lobbies.has(lobbyId), true, 'the last of them went 4 minutes ago');
+    assert.equal(pushed.length, 1);
+    assert.match(pushed[0].payload.body, /Everyone is away\. Open Manhunt within 1 minute or the lobby will close/);
+    last.disconnected_at = Date.now() - 5 * 60_000;
+    game.cleanupExpired();
+    assert.equal(game.lobbies.has(lobbyId), false);
+    assert.equal((await resume(lobbyId, near)).data.status, 'lobby_not_found');
+});
+
+test('between rounds a player who drops goes off the list but is still remembered', { skip }, async () => {
+    const { lobbyId, host } = await hostedLobby();
+    const guest = await join({ lobby_id: lobbyId });
+    const third = await join({ lobby_id: lobbyId });
+    await ack(guest.socket, 'update-player', { name: 'Maya' });
+    await drop(lobbyId, guest, 6);
+    game.cleanupExpired();
+    const lobby = game.lobbies.get(lobbyId);
+    assert.equal(lobby.players.size, 2, 'the next game doesn\'t count on them');
+
+    // A round starts without them; they come into it hiding, and charge like any late joiner
+    seek(host);
+    await ack(host.socket, 'start-game');
+    const back = await resume(lobbyId, guest);
+    assert.deepEqual([me(back).name, me(back).player_id, me(back).is_seeker], ['Maya', 2, false]);
+    assert.equal(back.data.state.jam.state ?? 'charging', 'charging');
+    assert.ok(lobby.players.get(guest.data.player_token).jam_ready_at > Date.now());
+    assert.ok(third.socket.connected);
+});
+
+test('leaving a game by mistake can be undone: the same side, find and all', { skip }, async () => {
+    const { lobbyId, host, near } = await foundGame();
+    await ack(host.socket, 'start-game');
+    await beTagged(near, NEAR);
+    await ack(near.socket, 'leave-lobby');
+    assert.equal(game.lobbies.get(lobbyId).players.size, 2);
+    const back = await resume(lobbyId, near);
+    assert.equal(me(back).is_seeker, true, 'caught before, caught now');
+
+    // Not into the next round's sides, though
+    await ack(back.socket, 'leave-lobby');
+    await ack(host.socket, 'end-game');
+    await ack(host.socket, 'reset-game');
+    const later = await resume(lobbyId, near);
+    assert.equal(me(later).is_seeker, false);
+});
+
+test('the host role moves on from a host who is away, and goes back to them', { skip }, async () => {
+    const { lobbyId, host, near } = await foundGame();
+    const lobby = game.lobbies.get(lobbyId);
+    await ack(host.socket, 'start-game');
+    await drop(lobbyId, host, 6);
+    game.cleanupExpired();
+    assert.equal(lobby.players.has(host.data.player_token), true);
+    assert.equal(lobby.host_token, near.data.player_token, 'somebody who is here can end the game');
+    // (without the creator's key: it is theirs because they had it)
+    const back = await resume(lobbyId, host);
+    assert.equal(me(back).is_host, true);
+
+    // Handed over on purpose, it stays handed over
+    await drop(lobbyId, back, 6);
+    game.cleanupExpired();
+    await ack(near.socket, 'transfer-host', { player_id: 3 });
+    assert.equal(me(await resume(lobbyId, host)).is_host, false);
+});
+
+test('a phone can ask which of its lobbies are still going', { skip }, async () => {
+    const { lobbyId, host } = await hostedLobby();
+    const guest = await join({ lobby_id: lobbyId });
+    await ack(guest.socket, 'leave-lobby');
+    const other = await createLobby('Other');
+    const { sessions: going } = await sessions({ sessions: [
+        { lobby_id: lobbyId, player_token: guest.data.player_token },
+        { lobby_id: other.body.lobby_id, player_token: guest.data.player_token },
+        { lobby_id: 'gone', player_token: 'x' }, { lobby_id: '__proto__' }, null, 7, { lobby_id: { x: 1 } },
+    ] });
+    assert.deepEqual(going, [
+        { lobby_id: lobbyId, lobby_name: 'Hosted', phase: 'lobby', remembered: true },
+        { lobby_id: other.body.lobby_id, lobby_name: 'Other', phase: 'lobby', remembered: false },
+    ]);
+    for (const bad of [{}, { sessions: 'x' }, []]) assert.deepEqual((await sessions(bad)).sessions, []);
+
+    // Someone the host removed isn't remembered
+    const back = await resume(lobbyId, guest);
+    await ack(host.socket, 'kick-player', { player_id: back.data.player_id });
+    assert.equal((await sessions({ sessions: [{ lobby_id: lobbyId, player_token: guest.data.player_token }] })).sessions[0].remembered, false);
+});
+
 test('a subscription the push service says is gone is forgotten', { skip }, async () => {
     const { lobbyId, host, near, far } = await foundGame();
     await ack(far.socket, 'push-subscribe', { subscription: subscription('gone') });
     await ack(far.socket, 'set-visibility', { visible: false });
     await ack(host.socket, 'start-game');
-    await ack(near.socket, 'found', NEAR);
+    await beTagged(near, NEAR);
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(game.lobbies.get(lobbyId).players.get(far.data.player_token).push_subscription, null);
 });

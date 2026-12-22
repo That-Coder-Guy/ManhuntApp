@@ -6,12 +6,12 @@ their chosen hider.
 
 Built to keep working on **spotty internet**: the client and server talk over
 Socket.IO with automatic reconnection, players who drop offline keep their
-identity for 5 minutes and resume seamlessly, stale positions are labeled
+place until the round ends and resume seamlessly, stale positions are labeled
 instead of silently shown as live, and a service worker keeps the app shell
 loading without connectivity.
 
 <p align="center">
-  <img src="docs/walkthrough/hero.png" alt="Three phones running Manhunt: the pregame lobby, a seeker's compass pointing at a hider 166 m away, and a hider's list warning that a seeker is 52 m away" width="900">
+  <img src="docs/walkthrough/hero.png" alt="Three phones running Manhunt: the pregame lobby, a seeker’s compass pointing toward a hider, and a hider’s warning that a seeker is close" width="900">
 </p>
 
 ## Walkthrough
@@ -28,9 +28,9 @@ real app, captured at phone size (390 × 844) from a scripted game.
     <td width="33%" valign="top"><img src="docs/walkthrough/06-invite.png" alt="Invite sheet with a QR code and a Copy link button" width="100%"></td>
   </tr>
   <tr>
-    <td valign="top"><b>Create or join.</b> Name the lobby and tap <i>Create lobby</i>. Friends join with the lobby ID, a pasted invite link, or the QR button, which scans an invite with the camera.</td>
+    <td valign="top"><b>Create or join.</b> Name the lobby and tap <i>Create lobby</i>. Friends can enter a lobby ID, paste an invite link, or tap <i>Scan QR</i> to scan an invite. Pressing Enter in either field submits it.</td>
     <td valign="top"><b>Before you play.</b> In the browser, entering a lobby asks for what the game uses: location and, on an iPhone, the compass are required; notifications are optional. <b>Leave lobby</b> is the way out for anyone who'd rather not. The installed app also offers the switches once, when it first opens, where they can be put off. They're on the Settings page afterwards too, where one that's on can only be turned off in the phone's own settings.</td>
-    <td valign="top"><b>Invite.</b> <i>Invite players</i>, in the top bar's <b>···</b> menu, shows a code anyone can scan with their phone camera to land straight in the lobby.</td>
+    <td valign="top"><b>Invite.</b> <i>Invite</i> beside the player count shows a code anyone can scan with their phone camera to land straight in the lobby.</td>
   </tr>
 </table>
 
@@ -61,7 +61,7 @@ real app, captured at phone size (390 × 844) from a scripted game.
       <br>
       <i>Time limit and head start.</i> Seekers wait out the head start while hiders' positions stay hidden. The clock starts when seekers set off; the hiders win if it runs out.
       <br>
-      <i>Found within.</i> How close a seeker must get before a hider can declare themselves found (50 m by default).
+      <i>Tag range.</i> How close a seeker must get before a hider can be tagged (50 m by default).
       <br>
       <i>Limit the play area.</i> The host taps the map to place corners. Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners. The area updates live, and a shape whose edges cross can't be saved.
       <br><br>
@@ -69,11 +69,11 @@ real app, captured at phone size (390 × 844) from a scripted game.
       <br>
       <i>Number of seekers.</i> 1 by default, up to 10. They are picked at random when the game starts, and everyone else hides.
       <br>
-      <i>See a still hider.</i> A hider who stands still is only shown as somewhere within 25 m (the host can change the distance, or choose <i>Exactly</i>). The faster a hider moves, the smaller that gets, and anyone going faster than an 11-minute mile is seen exactly.
+      <i>Hider position.</i> Seekers see every hider as a circle with the hider somewhere inside it, moving or not. Its radius is 25 m by default; the host can change it, or choose <i>Exact</i>.
       <br><br>
       <b>Hiders: what hiders know, and how they can vanish.</b>
       <br>
-      <i>Know about seekers.</i> The distance to the nearest seeker (the default), only an alert when a seeker comes within a set distance, or nothing at all.
+      <i>Seeker info.</i> The distance to the nearest seeker (the default), only an alert when a seeker comes within a set distance, or nothing at all.
       <br>
       <i>Hiders can jam.</i> Each hider has a jammer that makes them vanish from the seekers for a while: off the seekers' list and map, with no position sent at all. By default a jam lasts 60 seconds and takes 15 minutes to charge, counted from when the seekers set off and again after each jam. The host can change both times, or turn jamming off.
       <br><br>
@@ -88,7 +88,7 @@ real app, captured at phone size (390 × 844) from a scripted game.
   <tr>
     <td width="33%" valign="top"><img src="docs/walkthrough/08-head-start.png" alt="Seeker during the head start: Hiders are hiding 0:26, distances hidden" width="100%"></td>
     <td width="33%" valign="top"><img src="docs/walkthrough/09-seeker.png" alt="Seeker's list of hiders with distances; one hider marked Outside" width="100%"></td>
-    <td width="33%" valign="top"><img src="docs/walkthrough/10-compass.png" alt="Compass dial with the needle pointing at Priya, 166 m away" width="100%"></td>
+    <td width="33%" valign="top"><img src="docs/walkthrough/10-compass.png" alt="Compass dial with the needle pointing toward Priya and an estimated distance" width="100%"></td>
   </tr>
   <tr>
     <td valign="top"><b>Head start.</b> Seekers count down while hiders scatter. Hider positions are withheld by the server until it ends.</td>
@@ -97,7 +97,7 @@ real app, captured at phone size (390 × 844) from a scripted game.
   </tr>
   <tr>
     <td width="33%" valign="top"><img src="docs/walkthrough/10b-map.png" alt="The tracking map: the seeker's orange dot, a dashed line to Priya's labelled pin, the other hiders and the play area outline" width="100%"></td>
-    <td colspan="2" valign="top"><b>Or the map.</b> Switch from <i>Compass</i> to <i>Map</i> to track on a street map instead: you, a dashed line to the hider you're after, the other hiders (tap one to track them) and the play area. North is up until you press the align button under <i>Fit</i>: then, like the dial, the map turns with your phone so the way you face is up (names and buttons stay upright), and pressing it again puts north back up. It frames you both, stays put while you pan and zoom, and <i>Fit</i> brings you both back into view. The crosshair button centres the map on you, facing the way you face, and keeps it on you as you walk until you drag it or tap <i>Fit</i>. Each phone remembers which one its seeker prefers.</td>
+    <td colspan="2" valign="top"><b>Or the map.</b> Switch from <i>Compass</i> to <i>Map</i> to track on a street map instead: you, a dashed line to the hider you're after, the other hiders (tap one to track them) and the play area. Like the dial, the map turns with your phone so the way you face is up (names and buttons stay upright); the needle button under the crosshair turns that off, with north up, and on again. It frames you both, stays put while you pan and zoom, and <i>Fit</i> brings you both back into view. The crosshair button centres the map on you, facing the way you face, and keeps it on you as you walk until you drag it or tap <i>Fit</i>. Each phone remembers which one its seeker prefers.</td>
   </tr>
 </table>
 
@@ -105,12 +105,12 @@ real app, captured at phone size (390 × 844) from a scripted game.
 
 <table>
   <tr>
-    <td width="33%" valign="top"><img src="docs/walkthrough/11-hider.png" alt="Hider's view: nearest seeker 30 m, in red with a full proximity bar, and the I've been found button unlocked: A seeker is 30 m away" width="100%"></td>
+    <td width="33%" valign="top"><img src="docs/walkthrough/11-hider.png" alt="Hider's view: nearest seeker distance in red with a full proximity bar, and the Scan seeker’s code button unlocked" width="100%"></td>
     <td width="33%" valign="top"><img src="docs/walkthrough/12-outside.png" alt="Hider outside the play area: Outside, 251 m back, head N" width="100%"></td>
     <td width="33%" valign="top"><img src="docs/walkthrough/13-area-map.png" alt="Map of the play area with the player's position outside it" width="100%"></td>
   </tr>
   <tr>
-    <td valign="top"><b>Watch them close in.</b> By default hiders see how far away the nearest seeker is (not who, or which way), with a bar that fills as they get closer and turns red under 100 m. Once a seeker is within the found range (50 m unless the host changes it), <b>I’ve been found</b> unlocks: tap it and you join the seekers. If the host chose the nearby alert, hiders only see <i>Seeker nearby</i> or <i>All clear</i>; with seeker info off, nothing. In those games the button is always there, and the server checks the distance.</td>
+    <td valign="top"><b>Watch them close in.</b> By default hiders see how far away the nearest seeker is (not who, or which way), with a bar that fills as they get closer and turns red under 100 m. Once a seeker is within the found range (50 m unless the host changes it), <b>Scan seeker’s code</b> unlocks: when you’re caught, tap it, scan the code on the seeker’s phone, and you join the seekers. If the host chose the nearby alert, hiders only see <i>Seeker nearby</i> or <i>All clear</i>; with seeker info off, nothing. In those games the button is always there, and the server checks the distance.</td>
     <td valign="top"><b>Stay in bounds.</b> Step outside the area and the status card says how far back it is and which way to go.<br><br><b>Find each other.</b> The <b>Map</b> tab shows you and the other hiders, as the seekers see them: a hider who is caught joins the seekers, so hiders are told no more about each other than the seekers are. No seeker is ever on it.</td>
     <td valign="top"><b>See the area.</b> Tap the status card to open the map, framed to show both the area and you.</td>
   </tr>
@@ -121,11 +121,19 @@ real app, captured at phone size (390 × 844) from a scripted game.
 <table>
   <tr>
     <td width="33%" valign="top"><img src="docs/walkthrough/14-offline.png" alt="Offline banner: positions from 6 s ago, with the list still showing" width="100%"></td>
-    <td width="33%" valign="top"><img src="docs/walkthrough/15-game-over.png" alt="Game over: Everyone was found, the seekers win, with the order hiders were found and a Back to the lobby button for the host" width="100%"></td>
+    <td width="33%" valign="top"><img src="docs/walkthrough/15-game-over.png" alt="Game over: Everyone was found, the seekers win, with the order hiders were found and a Back to lobby button for the host" width="100%"></td>
     <td valign="top">
       <b>Built for patchy signal.</b> When the connection drops, the game keeps showing the last known positions with their age, reconnects on its own and resumes the same player. Nobody is kicked out by a dead zone.
       <br><br>
       <b>Game over.</b> The round ends when every hider is found, time runs out, or the host ends it. Everyone sees the result, and who was found when, until the host takes the group back to the lobby; only the host has that button. Someone who leaves keeps their name and time on it. Back in the lobby nobody is on a side, and the next game picks new seekers.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/walkthrough/16-replay.png" alt="Match replay: a map with the play area, hiders as green pins and seekers as orange ones, the way each came drawn behind them, and under it a slider, a play button, the clock and the speed" width="100%"></td>
+    <td colspan="2" valign="top">
+      <b>Match replay.</b> Behind the results is a replay of the whole game: tap <b>Match replay</b> and a map plays it back, everyone moving as they did. Hiders are green and seekers are orange, and a hider who is caught turns orange at that moment. Drag the slider to any point in the game (its marks are the finds), pause it, or change the speed.
+      <br><br>
+      This is where hiders' real positions come out, so nobody can open it until the game is over, and it is gone once the host goes back to the lobby.
     </td>
   </tr>
 </table>
@@ -137,6 +145,7 @@ OpenStreetMap streets. To refresh the images after a UI change, run
 ## Repo layout
 
 - Repo root — React + Vite frontend (this used to be the whole repo)
+- `src/new/` — the new design (Settings › Appearance › New design); the classic one is the rest of `src/`
 - `server/` — Express + Socket.IO backend (merged in from the old ManhuntApi repo)
 - `shared/` — code both sides use (play-area geometry)
 - `tests/` — unit and server tests; `tests/e2e/` holds the browser tests
@@ -166,6 +175,7 @@ npm i -D playwright && npx playwright install chromium   # once
 
 npm run test:e2e                    # every suite, pass/fail (about 6 minutes)
 npm run test:e2e -- found camera    # just those (names from tests/e2e/suites/)
+npm run test:e2e -- --design=new    # with the new design turned on
 npm run audit:ui                    # layout, legibility and text-position audits
 ```
 
@@ -202,11 +212,15 @@ It runs its own game server on this computer only, with notifications off.
 Jammers charge in 30 seconds there, not 15 minutes; every other setting is the
 default. The app isn't changed for it: `scripts/simulate.mjs` adds one script
 to the page it serves (`scripts/simulator/phone.mjs`), which stands in for
-each phone's location and compass and keeps their saved data apart.
+each phone's location, compass and camera (which sees the code on any phone
+showing one) and keeps their saved data apart.
 
 ## How the protocol works
 
-- `POST /manhunt-api/create-lobby` — the only REST endpoint; returns a `lobby_id`.
+- `POST /manhunt-api/create-lobby` — returns a `lobby_id`.
+- `POST /manhunt-api/sessions` — which of a phone's lobbies (`{ sessions: [{
+  lobby_id, player_token }] }`) are still going, and whether each remembers the
+  player; the home page's **Rejoin a game** list.
 - Everything else happens over one Socket.IO connection (path
   `/manhunt-api/socket.io`), authenticated with `{ lobby_id, player_token }`:
   - No token → the server creates a player and returns a token in the `joined`
@@ -234,10 +248,14 @@ each phone's location and compass and keeps their saved data apart.
     where their own jammer stands. Includes each player's
     `location_last_updated` and `connected` flag so clients can show staleness,
     and `jammed_until` for a hider who is jamming: everyone else's copy then
-    carries the position that hider had when the jam started. A hider's
-    position in everyone else's copy is only as exact as the hider is fast:
-    `uncertainty_m` says how far from the given point they may be (0 when it
-    is their real position).
+    has no position for that hider at all. Otherwise a hider's position in
+    everyone else's copy is a point somewhere within `uncertainty_m` of
+    them, the radius the host set (0 when it is their real position).
+  - `get-replay` (acked) returns where everyone went in the game just
+    over: for each player their fixes, the side they were on and when
+    their jammer ran, with times counted from the start of the game. These
+    are real positions, so it is refused until the game has ended, and the
+    replay is forgotten when the host goes back to the lobby.
   - The chat: `chat-history` (the lobby's last 200 messages) on every
     connection, then `chat-message` to everyone as each is sent. A message
     for one side goes only to that side's phones, and a player is given
@@ -247,9 +265,13 @@ each phone's location and compass and keeps their saved data apart.
     fetched from `GET /manhunt-api/chat-image/<lobby>/<id>` when it's shown.
     `chat-reaction` (`{ id, reactions }`) goes to every phone that was
     given the message whenever its reactions change.
-- A player who disconnects is marked offline (not deleted) and kept for
-  **5 minutes** before removal. After that, their token is rejected and the
-  client offers the rejoin flow.
+- A player who disconnects is marked offline (not deleted) and stays in the
+  game, as they were, **until the round ends**. Between rounds they go off the
+  list after 5 minutes but are still remembered, as is anyone who leaves:
+  their token brings back the same player. Those away 5 minutes or more when a
+  round ends are forgotten; their token is then rejected and the client offers
+  to join again as a new player. A lobby everyone has dropped from is deleted
+  after **5 minutes**, round or not.
 
 ## Deployment
 
@@ -544,22 +566,24 @@ name and a small profile picture; the host sets the rules and starts.
 - **Time limit** (the hiders win when it runs out) and **head start** (seekers
   wait; hiders' positions stay hidden until it ends).
 - **Found range** (50 m by default, 10–300 m): once a seeker is this close, a
-  hider can tap **I've been found** and joins the seekers. The server checks
-  the distance itself, against seekers' positions from the last two minutes,
-  and not during the head start. When the last hider is found the seekers win
+  hider can be tagged. The seeker taps **Tag a hider**, which shows a QR code;
+  the hider taps **Scan seeker’s code**, scans it, and joins the seekers. The
+  code is new for every seeker in every game and goes to no other phone. The
+  server checks it, and that the two are within range by a position from the
+  last two minutes, and never during the head start. A hider whose camera
+  can't be used can be moved across by the host. When the last hider is found the seekers win
   and the game ends for everyone.
 - **What hiders see** about the seekers: the distance to the nearest one (the
   default), only an alert when one comes within a chosen distance (never
   more than the found range, so 50 m by default), or nothing. The server enforces it: during a game a
   hider's phone is never sent a seeker's position, only what this setting
   allows, worked out on the server.
-- **What seekers see** of a hider depends on the hider's speed: standing
-  still, only an area (within 25 m by default; the host can change it or
-  choose *Exactly*); the radius halves as the speed doubles, and faster
-  than an 11-minute mile (2.44 m/s) it is the exact spot, within a few
-  seconds of breaking into a run. The server sends seekers the middle of a
+- **What seekers see** of a hider is an area of one size, the same for every
+  hider whether they stand still or run (a 25 m radius by default; the host
+  can change it or choose *Exact*). The server sends seekers the middle of a
   circle that stays put while the hider is in it, and the hider may be
-  anywhere in that circle, so there is nothing to average.
+  anywhere in that circle. Once a hider has stood still for half a minute,
+  GPS wobble doesn't get them new circles, which could be averaged.
 - **Jamming**: each hider's jammer makes them vanish for the seekers (60
   seconds by default, 15 minutes to charge; the host can change both or turn
   it off). While it runs the server sends no one else any position for that
@@ -594,7 +618,7 @@ name and a small profile picture; the host sets the rules and starts.
   anyone who'd rather not allow them. The browser shows it on the way into
   every lobby. The installed app offers the same switches on a permissions
   page when it first opens, plus an optional **Camera** switch (allowing it
-  only means scanning a join code doesn't ask first); that page can be put
+  only means scanning a code doesn't ask first); that page can be put
   off with **Not now**, and the app opens without any of it. It then sees
   **Before you play** at a lobby only if something a game needs is still
   missing. The switches are on the Settings page too. A switch asks; it
@@ -613,11 +637,14 @@ name and a small profile picture; the host sets the rules and starts.
   when another player is found ("Maya was found · 1 hider left"), even with
   the phone locked. Players looking at the app already see it on screen, so
   they aren't sent one. Tapping it opens the lobby. A player whose app has
-  been closed (or whose locked phone dropped the connection) is taken out of
-  the lobby after 5 minutes; with about 2 minutes left they get a reminder
-  ("Still playing in Riverside Park?"), and opening the app keeps them in. On an iPhone they need iOS
+  been closed (or whose locked phone dropped the connection) gets a reminder
+  after about 3 minutes ("Still playing in Riverside Park?"); opening the app
+  puts them back. On an iPhone they need iOS
   16.4 or later and the app added to the Home Screen (Share → Add to Home
   Screen).
+- **Rejoin a game**: the home page lists every lobby the phone has left, or
+  dropped out of, that is still going. One tap goes back in as the same
+  player, with the same name, picture and side, until the round ends.
 - **Add to Home Screen**: on a phone's first visit, a popup offers to install
   the app: Chrome's own Install button where the browser has one, otherwise
   the steps (Share → Add to Home Screen on an iPhone, the browser menu on
@@ -662,15 +689,19 @@ The compass arrow works across platforms via `src/hooks/useCompassHeading.js`
 (pure math in `src/utils/orientation.js`, unit-tested with `npm test`):
 
 - **iOS Safari**: uses `webkitCompassHeading` (a true clockwise heading) behind
-  the iOS tap-to-grant permission prompt.
+  the iOS tap-to-grant permission prompt. iOS forgets the grant when the app
+  is closed; for someone who has given it before, the next tap anywhere asks
+  again.
 - **Android Chrome / Samsung Internet**: uses `deviceorientationabsolute`.
   Spec `alpha` is *counterclockwise* and only meaningful with tilt taken into
-  account, so the heading is computed as the horizontal projection of the
-  device's top axis, then screen-rotation compensated and smoothed.
+  account, so the heading is computed from where the top of the screen points
+  while the phone is held flat or slanted, and from where its back points
+  once it is upright, then smoothed.
 - **Firefox Android**: falls back to `deviceorientation` events flagged
   `absolute: true`.
 - Relative orientation events (arbitrary, drifting zero) are never used.
-- Devices with no magnetometer are detected at runtime and get a cardinal
+- Devices with no magnetometer are detected at runtime (and believed again if
+  a reading comes after all) and get a cardinal
   direction fallback ("Head NE" + distance) instead of a dead arrow.
 
 Requirements: sensors only work over **HTTPS**, and any proxy must not send a

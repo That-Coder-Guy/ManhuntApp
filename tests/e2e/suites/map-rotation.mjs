@@ -1,4 +1,4 @@
-// The seeker's map: north up, until the align button turns it with the phone like the compass dial
+// The map turns with the phone like the compass dial, on both sides, however the phone is held; Align turns that off and on
 import { BASE, SHOT, createLobby, join, startGame, exactPositions, makePlayer, passGate, hostKeyFor, wantSeeker } from '../lib/helpers.mjs';
 import { chromium } from '../lib/playwright.mjs';
 const browser = await chromium.launch();
@@ -37,6 +37,8 @@ await page.waitForSelector('[data-testid="track-map"] .leaflet-tile-loaded');
 await page.waitForTimeout(1200);
 
 const rotation = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.track-map-wrap')).getPropertyValue('--map-rotation')) || 0);
+// (the drawn angle is continuous: after a full turn, north is -360)
+const near = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180) < 1.5;
 const centre = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 const layout = () => page.evaluate(() => {
   const r = (el) => el && JSON.parse(JSON.stringify(el.getBoundingClientRect()));
@@ -52,21 +54,13 @@ check(Math.abs(await rotation()) < 0.5 && await align.count() === 0, 'without a 
 let rel = relative(await layout());
 check(rel.dx > 40 && Math.abs(rel.dy) < 15, 'north up: the hider due east shows to the right', JSON.stringify(rel));
 
-// The phone faces east. The map stays north up until it's asked to turn
+// The phone faces east: the map turns to match by itself, smoothly, so east is up
 await page.evaluate(() => { window.__heading = 90; });
 await page.waitForTimeout(1500);
-check(await align.count() === 1 && await align.getAttribute('aria-pressed') === 'false', 'with a compass there is an align button, off');
-check(Math.abs(await rotation()) < 0.5, `and the map is still north up (${(await rotation()).toFixed(1)}°)`);
-rel = relative(await layout());
-check(rel.dx > 40 && Math.abs(rel.dy) < 15, 'the hider due east still to the right', JSON.stringify(rel));
-check(/way you face/.test(await align.getAttribute('aria-label')), 'the button says what it will do', await align.getAttribute('aria-label'));
-await page.screenshot({ path: `${SHOT}/maprotate-north.png` });
-
-// Align: the map turns to the phone's heading, so east is up, smoothly
-await align.click();
-await page.waitForTimeout(1500);
-check(Math.abs((await rotation()) + 90) < 1 && await align.getAttribute('aria-pressed') === 'true', `the align button turns the map the way the phone faces: -90° (${(await rotation()).toFixed(1)}°)`);
-check(await page.evaluate(() => localStorage.getItem('manhunt.mapTurns')) === '1', 'and that is remembered');
+check(await align.count() === 1 && await align.getAttribute('aria-pressed') === 'true', 'with a compass there is an Align button, on');
+const shape = await align.boundingBox();
+check(Math.abs(shape.width - shape.height) < 0.5 && shape.width >= 36, 'and it is square', JSON.stringify(shape));
+check(Math.abs((await rotation()) + 90) < 1, `and the map is turned the way the phone faces: -90° (${(await rotation()).toFixed(1)}°)`);
 let l = await layout();
 rel = relative(l);
 check(rel.dy < -40 && Math.abs(rel.dx) < 15, 'and the hider ahead of you shows above you', JSON.stringify(rel));
@@ -117,17 +111,39 @@ check(Math.abs(Math.abs(await rotation()) - 180) < 1, `turning to face south, th
 await page.evaluate(() => { window.__heading = 90; });
 await page.waitForTimeout(1500);
 
-// Align again: north back up, remembered
+// A full turn on the spot, a step at a time: the map keeps up all the way round, through north too
+let worst = 0;
+for (let turn = 90; turn <= 450; turn += 30) {
+  await page.evaluate((h) => { window.__heading = h % 360; }, turn);
+  await page.waitForTimeout(1300);
+  const off = (((await rotation()) + turn) % 360 + 540) % 360 - 180;
+  worst = Math.max(worst, Math.abs(off));
+}
+check(worst < 1, 'turning right round on the spot, the map stays aligned', `${worst.toFixed(1)}° out`);
+
+// Align: north back up, remembered
 await align.click();
 await page.waitForTimeout(1500);
-check(Math.abs(await rotation()) < 1 && await align.getAttribute('aria-pressed') === 'false', 'pressed again, north is back up');
+check(near(await rotation(), 0) && await align.getAttribute('aria-pressed') === 'false', 'pressed again, north is back up');
 check(await page.evaluate(() => localStorage.getItem('manhunt.mapTurns')) === '0', 'and that is remembered too');
-check(/north/i.test(await align.getAttribute('aria-label')) === false, 'and the button offers to turn it again', await align.getAttribute('aria-label'));
+await page.screenshot({ path: `${SHOT}/maprotate-north.png` });
+rel = relative(await layout());
+check(Math.abs(rel.dx) > 40 && Math.abs(rel.dy) < 15, 'with the hider due east level with you again', JSON.stringify(rel));
+await page.evaluate(() => { window.__heading = 200; });
+await page.waitForTimeout(1200);
+check(near(await rotation(), 0), 'and turning the phone leaves the map alone');
+await page.evaluate(() => { window.__heading = 90; });
+await page.waitForTimeout(1200);
+await align.click();
+await page.waitForTimeout(1200);
+check(near(await rotation(), -90) && await page.evaluate(() => localStorage.getItem('manhunt.mapTurns')) === '1', 'pressed once more, it turns with the phone again');
+await align.click();
+await page.waitForTimeout(1200);
 
 // Centre on me lines the map up with the phone too
 await page.locator('[data-testid="track-map-me"]').click();
 await page.waitForTimeout(1500);
-check(Math.abs((await rotation()) + 90) < 1 && await align.getAttribute('aria-pressed') === 'true', 'Centre on me turns the map the way you face', String(await rotation()));
+check(near(await rotation(), -90) && await align.getAttribute('aria-pressed') === 'true', 'Centre on me turns the map the way you face', String(await rotation()));
 check(await page.evaluate(() => localStorage.getItem('manhunt.mapTurns')) === '1', 'and that is remembered');
 const centred = await layout();
 check(Math.hypot(centre(centred.you).x - centre(centred.wrap).x, centre(centred.you).y - centre(centred.wrap).y) < 4, 'with you in the middle', JSON.stringify(centred.you));
@@ -138,6 +154,95 @@ await page.waitForTimeout(800);
 const rose = await page.evaluate(() => document.querySelector('.compass-rose')?.style.transform);
 const roseAngle = ((parseFloat(/rotate\(([-\d.]+)deg/.exec(rose || '')?.[1]) % 360) + 360) % 360;
 check(Math.abs(roseAngle - 270) < 1, 'the compass dial still turns too', rose);
+
+// ----- Other phones, on a hider's map -----
+// `setup` runs before the page does; the hider opens their map
+async function hiderMap(name, setup) {
+  const lobby = await createLobby(name);
+  const seeker = await join(browser, lobby, SEEKER, { name: 'Hank', host: true, seeker: true });
+  const phone = await makePlayer(browser, EAST);
+  await phone.addInitScript(setup);
+  const its = await phone.newPage();
+  const open = async () => {
+    await its.goto(`${BASE}/lobby/${lobby}`);
+    await its.waitForSelector('[data-testid="gate-modal"], [data-testid="hider-screen"], [data-testid="settings-row"]', { timeout: 15000 });
+  };
+  await open();
+  return { lobby, seeker, phone, its, open, close: () => Promise.all([seeker.ctx.close(), phone.close()]) };
+}
+const turned = (p) => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.track-map-wrap')).getPropertyValue('--map-rotation')) || 0);
+const toMap = async (p) => { await p.locator('[data-testid="hider-map-btn"]').click(); await p.waitForSelector('[data-testid="track-map"]'); };
+
+// An iPhone opened again: it allowed the compass last time, and gives nothing until a tap has asked once more
+{
+  const { seeker, its, close } = await hiderMap('iPhone', () => {
+    let allowed = false;
+    window.__asked = 0;
+    // (a real tap: the test's own look inside the page would count as the browser's "user activation")
+    let tappedAt = -Infinity;
+    window.addEventListener('click', (e) => { if (e.isTrusted) tappedAt = performance.now(); }, true);
+    Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { configurable: true, value: async () => {
+      if (performance.now() - tappedAt > 1000) throw new DOMException('needs a tap', 'NotAllowedError');
+      window.__asked++;
+      allowed = true;
+      return 'granted';
+    } });
+    localStorage.setItem('manhunt_compass_permission', 'granted');
+    setInterval(() => {
+      if (!allowed) return;
+      const e = new Event('deviceorientation');
+      Object.defineProperty(e, 'webkitCompassHeading', { value: 135 });
+      Object.defineProperty(e, 'webkitCompassAccuracy', { value: 15 });
+      window.dispatchEvent(e);
+    }, 16);
+  });
+  await passGate(its);
+  await startGame(seeker.page, its);
+  await toMap(its);
+  await its.reload();
+  await its.waitForSelector('[data-testid="track-map"]', { timeout: 15000 });
+  // The browser's "Before you play" comes up on the way back in; what matters is the map behind it
+  const button = its.locator('[data-testid="track-map-align"]');
+  await its.waitForTimeout(1500);
+  check(await button.count() === 1 && await button.getAttribute('aria-pressed') === 'false' && near(await turned(its), 0), 'iPhone, opened again: no heading yet, but the Align button is there', String(await turned(its)));
+  await passGate(its);
+  await its.waitForTimeout(1500);
+  check(near(await turned(its), -135) && await button.getAttribute('aria-pressed') === 'true', 'the first tap, on anything, brings the compass back and the map turns', `${await turned(its)}, asked ${await its.evaluate(() => window.__asked)}`);
+  check(await its.evaluate(() => window.__asked) === 1, 'having asked once', String(await its.evaluate(() => window.__asked)));
+  await its.screenshot({ path: `${SHOT}/maprotate-hider.png` });
+  await button.click();
+  await its.waitForTimeout(1200);
+  check(near(await turned(its), 0), 'a hider can turn it off as well');
+  await close();
+}
+
+// An Android phone whose compass is slow to start, then raised past upright
+{
+  const { seeker, its, close } = await hiderMap('Android', () => {
+    window.__held = null; // [alpha, beta, gamma]
+    setInterval(() => {
+      if (!window.__held) return;
+      const [alpha, beta, gamma] = window.__held;
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha, beta, gamma, absolute: true }));
+    }, 16);
+  });
+  await passGate(its);
+  await startGame(seeker.page, its);
+  await toMap(its);
+  await its.waitForTimeout(4500);
+  check(await its.locator('[data-testid="track-map-align"]').count() === 0, 'Android, no reading in the first few seconds: north up, no button');
+  const hold = async (...angles) => { await its.evaluate((a) => { window.__held = a; }, angles); await its.waitForTimeout(1600); return turned(its); };
+  // (alpha runs anticlockwise: 270 faces east)
+  const flat = await hold(270, 30, 0);
+  check(near(flat, -90) && await its.locator('[data-testid="track-map-align"]').count() === 1, 'a late compass is still used: facing east, east is up', String(flat));
+  const upright = await hold(270, 88, 0);
+  check(near(upright, -90), 'held upright, still aligned', String(upright));
+  const turnedUpright = await hold(180, 88, 0);
+  check(near(turnedUpright, -180), 'turning to face south while upright, the map follows', String(turnedUpright));
+  const past = await hold(180, 110, 0);
+  check(near(past, -180), 'raised past upright, it doesn\'t flip round', String(past));
+  await close();
+}
 await browser.close();
 console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
 process.exit(failures ? 1 : 0);

@@ -16,7 +16,7 @@ const TIME_LIMITS_MIN = [0, 10, 15, 20, 30, 45, 60, 90, 120];
 const HEAD_STARTS_S = [0, 30, 60, 120, 180, 300];
 const FOUND_RANGES_M = [10, 25, 50, 75, 100, 150, 200, 300];
 const ALERT_DISTANCES_M = [25, 50, 75, 100, 150, 200, 300, 500];
-// How far off a still hider is shown to seekers; 0 is always exact
+// The radius of the circle seekers see every hider in; 0 is exactly where they are
 const HIDER_BLURS_M = [0, 25, 50, 100, 150, 200, 300];
 const JAM_DURATIONS_S = [15, 30, 45, 60, 120, 180, 300];
 const JAM_CHARGES_MIN = [1, 2, 5, 10, 15, 20, 30, 45, 60];
@@ -28,16 +28,16 @@ const SEEKER_INFO_OPTIONS = [
     { value: 'none', label: 'Nothing' },
 ];
 const SEEKER_INFO_NOTES = {
-    distance: 'Hiders see how far away the nearest seeker is, but not which way.',
-    nearby: 'Hiders are only told when a seeker is near, not how close or which way.',
-    none: 'Hiders get no information about the seekers.',
+    distance: 'Shows the nearest seeker’s distance only.',
+    nearby: 'Shows only whether a seeker is nearby.',
+    none: 'Hiders get no seeker alerts or distances.',
 };
 
 // The sheet's three parts, in order: what goes for everyone, then each side's own
 const SECTIONS = [
-    { id: 'global', title: 'Global', about: 'The rules everyone plays by' },
-    { id: 'seekers', title: 'Seekers', about: 'Who seeks, and how they see the hiders' },
-    { id: 'hiders', title: 'Hiders', about: 'What hiders know, and how they can vanish' },
+    { id: 'global', title: 'Global', about: 'Rules for everyone' },
+    { id: 'seekers', title: 'Seekers', about: 'Selection and tracking' },
+    { id: 'hiders', title: 'Hiders', about: 'Seeker alerts and jamming' },
 ];
 
 /** One part of the sheet: its name, who it is about, and its settings in one card */
@@ -213,7 +213,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
             onClose();
         } catch (err) {
             setError(err.status === 'network_error'
-                ? "Couldn't reach the server. Check your connection and try again."
+                ? "Can’t reach the server. Check your connection."
                 : err.message || "Couldn't save the settings.");
         } finally {
             setIsSaving(false);
@@ -227,8 +227,8 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
     const metres = (m) => `${m}\u202Fm`;
 
     const playAreaHelp = fenceOn
-        ? `Players outside the area are flagged.${editable ? ' Tap the map to place its corners.' : ''}`
-        : `Players can go anywhere.${editable ? ' Turn this on to draw an area on a map.' : ''}`;
+        ? `Flags players outside the area.${editable ? ' Tap the map to add corners.' : ''}`
+        : `No boundary.${editable ? ' Turn on to draw one.' : ''}`;
 
     return (
         <IonModal isOpen={isOpen} onWillPresent={handleWillPresent} onDidDismiss={onClose} data-testid="settings-sheet">
@@ -276,7 +276,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
             >
                 {!editable && (
                     <p className="settings-locked" data-testid="settings-locked">
-                        {isHost ? 'Settings are fixed once the game starts' : 'Only the host can change these'}
+                        {isHost ? 'Settings lock when play starts' : 'Only the host can edit settings'}
                     </p>
                 )}
 
@@ -295,7 +295,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                             />
                             <p className={`play-area-status${problem && points.length ? ' play-area-status--problem' : ''}`} data-testid="play-area-status">
                                 {problem
-                                    ? (points.length ? problem : 'Tap the map to place the first corner')
+                                    ? (points.length ? problem : 'Tap the map to start.')
                                     : `${points.length} corners · ${formatArea(polygonArea(points))}`}
                             </p>
                             <div className="play-area-tools">
@@ -310,7 +310,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                                 </IonButton>
                             </div>
                             {editable && (
-                                <p className="settings-note">Drag a corner to move it, tap it to remove it, or tap a hollow handle to add one between two corners.</p>
+                                <p className="settings-note">Drag a corner to move it. Tap a corner to remove it or a hollow dot to add one.</p>
                             )}
                         </div>
                     )}
@@ -318,8 +318,8 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     <Setting
                         helpTestId="time-limit-note"
                         help={draft?.time_limit_s
-                            ? 'The hiders win if anyone is still hiding when it runs out. The clock starts when the seekers set off.'
-                            : 'The game goes on until every hider is found, and then the seekers win.'}
+                            ? 'The clock starts when seeking begins. Hiders win if any remain when time runs out.'
+                            : 'Play continues until every hider is found.'}
                     >
                         <Choice
                             {...select}
@@ -336,8 +336,8 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     <Setting
                         helpTestId="head-start-note"
                         help={draft?.head_start_s
-                            ? 'The seekers wait this long while the hiders get away.'
-                            : 'The seekers set off as soon as the game starts.'}
+                            ? 'Seekers wait this long before searching.'
+                            : 'Seekers start immediately.'}
                     >
                         <Choice
                             {...select}
@@ -353,11 +353,11 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     </Setting>
                     <Setting
                         helpTestId="found-range-note"
-                        help="A hider can tap “I’ve been found” once a seeker is this close, and then joins the seekers."
+                        help="Hiders must scan a seeker’s code within this range to be tagged."
                     >
                         <Choice
                             {...select}
-                            label="Found within"
+                            label="Tag range"
                             data-testid="found-range"
                             value={foundRange}
                             onIonChange={(e) => setDraft((d) => ({ ...d, found_range_m: e.detail.value }))}
@@ -384,7 +384,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                 <Section section={seekerSection} onRef={sectionRef(seekerSection.id)}>
                     <Setting
                         helpTestId="seeker-count-note"
-                        help={`${seekers === 1 ? 'One player is' : `${seekers} players are`} picked at random to seek, and everyone else hides. It takes at least ${seekers + 1} players.`}
+                        help={`${seekers === 1 ? 'One player is' : `${seekers} players are`} picked at random. You need at least ${seekers + 1} players.`}
                     >
                         <Choice
                             {...select}
@@ -401,18 +401,18 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     <Setting
                         helpTestId="hider-blur-note"
                         help={hiderBlur
-                            ? 'The slower a hider moves, the less exactly seekers see where they are. Anyone going faster than an 11-minute mile is seen exactly.'
-                            : 'Seekers always see exactly where each hider is.'}
+                            ? 'Each circle shows a hider’s approximate location. Its radius stays fixed.'
+                            : 'Seekers see each visible hider’s exact GPS position.'}
                     >
                         <Choice
                             {...select}
-                            label="See a still hider"
+                            label="Hider position"
                             data-testid="hider-blur"
                             value={hiderBlur}
                             onIonChange={(e) => setDraft((d) => ({ ...d, hider_blur_m: e.detail.value }))}
                         >
                             {HIDER_BLURS_M.map((m) => (
-                                <IonSelectOption key={m} value={m}>{m ? `Within ${metres(m)}` : 'Exactly'}</IonSelectOption>
+                                <IonSelectOption key={m} value={m}>{m ? `${metres(m)} radius` : 'Exact'}</IonSelectOption>
                             ))}
                         </Choice>
                     </Setting>
@@ -422,7 +422,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     <Setting helpTestId="seeker-info-note" help={SEEKER_INFO_NOTES[seekerInfo]}>
                         <Choice
                             {...select}
-                            label="Know about seekers"
+                            label="Seeker info"
                             data-testid="seeker-info-mode"
                             value={seekerInfo}
                             onIonChange={(e) => setDraft((d) => ({ ...d, seeker_info: e.detail.value }))}
@@ -436,7 +436,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     {seekerInfo === 'nearby' && (
                         <Setting
                             helpTestId="seeker-alert-note"
-                            help="Hiders are alerted when a seeker comes this close. It is never more than the found range."
+                            help="Warns hiders when a seeker enters this range. Limited to the tag range."
                         >
                             <Choice
                                 {...select}
@@ -455,8 +455,8 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     <Setting
                         helpTestId="jam-note"
                         help={jam.enabled
-                            ? 'While a hider jams, they vanish from the seekers’ list and map.'
-                            : 'Seekers can track every hider for the whole game.'}
+                            ? 'A jam removes the hider from seekers’ lists and maps.'
+                            : 'Hiders can’t block tracking.'}
                     >
                         <IonToggle
                             justify="space-between"
@@ -470,7 +470,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     </Setting>
                     {/* The two times only matter, and only show, while jamming is on */}
                     {jam.enabled && (
-                        <Setting helpTestId="jam-duration-note" help="How long a hider stays hidden each time.">
+                        <Setting helpTestId="jam-duration-note" help="How long each jam hides a hider.">
                             <Choice
                                 {...select}
                                 label="Jam lasts"
@@ -487,7 +487,7 @@ function SettingsSheet({ isOpen, onClose, settings, isHost, canEdit, currentLoca
                     {jam.enabled && (
                         <Setting
                             helpTestId="jam-charge-note"
-                            help="How long a jam takes to be ready: from when the seekers set off, and again after each one."
+                            help="Charges when seeking starts and after each jam."
                         >
                             <Choice
                                 {...select}

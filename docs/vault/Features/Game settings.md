@@ -12,9 +12,9 @@ Before, the sheet was seven small sections one after another (Seekers, Play area
 
 | Part | "…" under its name | Settings, in order |
 |---|---|---|
-| **Global** | The rules everyone plays by | Time limit, Head start, Found within, Limit the play area (and its map) |
-| **Seekers** | Who seeks, and how they see the hiders | Number of seekers, See a still hider |
-| **Hiders** | What hiders know, and how they can vanish | Know about seekers, Alert within (only for *Nearby alert*), Hiders can jam, Jam lasts, Charge time (the last two only while jamming is on) |
+| **Global** | Rules for everyone | Time limit, Head start, Tag range, Limit the play area (and its map) |
+| **Seekers** | Selection and tracking | Number of seekers, Hider position |
+| **Hiders** | Seeker alerts and jamming | Seeker info, Alert within (only for *Nearby alert*), Hiders can jam, Jam lasts, Charge time (the last two only while jamming is on) |
 
 - **Which part a setting is in** goes by who it is a rule for. The time limit, head start, found range and play area bind both sides, so they are Global. How many seek and how well seekers see a hider are the seekers'. What hiders are told about the seekers, and jamming, are the hiders'.
 - **The play area is last in Global**, so the map it opens comes straight under its switch and nothing in the card is pushed down by it.
@@ -31,7 +31,7 @@ Before, the sheet was seven small sections one after another (Seekers, Play area
 - Each setting is a row (its name, its value) with **a sentence under it**, inside the same card, in place of the paragraph that used to sit under the whole card.
 - The sentence follows the choice where the choice changes the meaning: no time limit ("The game goes on until every hider is found, and then the seekers win.") against one ("The hiders win if anyone is still hiding when it runs out…"), no head start against one, jamming on against off, the play area on against off, and the three things hiders can know.
 - A tap on the sentence works the control above it, like a tap on the row.
-- Names were made to read with their part: "Number of seekers" (was "Seekers"), "See a still hider" (was "A still hider"), "Know about seekers" (was "Seeker info"). The values on offer are worded as before.
+- Names were made to read with their part: "Number of seekers" (was "Seekers"), "See a still hider" (was "A still hider"), "Know about seekers" (was "Seeker info"). The values on offer are worded as before. On 2026-12-16 "See a still hider" became "Hider position" (*Exact*, or a radius), when the radius stopped depending on speed ([[Hider position blur]]).
 
 ## Read-only
 For everyone but the host, and for the host once a game is on, a line at the top says why ("Only the host can change these" / "Settings are fixed once the game starts"). Names and values stay at **full strength** (Ionic dims a disabled control to 30%, which made the rules hard to read for the very people who can only read them); the arrows that say "this opens" are hidden, and only a switch's track is dimmed.

@@ -18,7 +18,7 @@ Required first, then optional:
 | Location | Required | |
 | Compass | Required | iPhones only (motion permission). A refusal is forgotten when the app reopens |
 | Notifications | Optional | See [[Notifications]] |
-| Camera | Optional | The installed app's page only. Just saves the QR scanner a prompt |
+| Camera | Optional | The installed app's page only. Just saves the QR scanner a prompt, the first time they scan an invite or a seeker's code ([[Found mechanic]]) |
 
 ## Why it's asked this way (Apple's rules)
 The app keeps to Apple's App Store Review Guidelines, so that it could be submitted. (The sideloaded builds aren't reviewed.)

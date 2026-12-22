@@ -16,12 +16,7 @@ function LobbyError() {
                             <IonCardTitle>Can't join this lobby</IonCardTitle>
                         </IonCardHeader>
                         <IonCardContent>
-                            <p>The lobby didn't answer. Usually it's one of these:</p>
-                            <ul>
-                                <li>Weak or no signal</li>
-                                <li>The game server is down</li>
-                                <li>The lobby ID is wrong or the lobby has ended</li>
-                            </ul>
+                            <p>Check your connection and lobby ID. The lobby may have closed or the server may be offline.</p>
                             <IonButton
                                 data-testid="retry-btn"
                                 expand="block"

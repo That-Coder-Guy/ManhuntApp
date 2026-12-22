@@ -50,7 +50,7 @@ export const alertDistance = (settings) => Math.min(
     settings?.found_range_m ?? FOUND_RANGE_DEFAULT_M
 );
 export const JAM_DEFAULTS = Object.freeze({ enabled: true, duration_s: 60, charge_s: 15 * 60 });
-// How far off a still hider's position is shown to seekers (0: always exact)
+// The radius of the circle seekers see every hider in (0: exactly where they are)
 export const HIDER_BLUR_DEFAULT_M = 25;
 
 /** The lobby's jam settings, with the defaults for any it doesn't have */
@@ -90,7 +90,7 @@ export function describeSettings(settings)
             none: 'Seekers hidden'
         }[settings?.seeker_info ?? SEEKER_INFO_DEFAULT],
         jamming: jam.enabled ? `${formatDuration(jam.duration_s)} jam, ${formatDuration(jam.charge_s)} charge` : 'No jamming',
-        hiderBlur: blur ? `Still hiders ±${blur}\u202Fm` : 'Exact hider positions'
+        hiderBlur: blur ? `Hiders ±${blur}\u202Fm` : 'Exact hider positions'
     };
 }
 
@@ -156,10 +156,12 @@ export function playAreaStatus(geofence, location)
     if (!geofence || location?.latitude == null || location?.longitude == null) return null;
 
     const { distance, point } = nearestBoundaryPoint(location, geofence.points);
+    const bearingBack = calculateBearing(location.latitude, location.longitude, point.latitude, point.longitude);
     return {
         outside: !pointInPolygon(location, geofence.points),
         distanceToEdge: distance,
-        directionBack: bearingToCardinal(calculateBearing(location.latitude, location.longitude, point.latitude, point.longitude))
+        bearingBack,
+        directionBack: bearingToCardinal(bearingBack)
     };
 }
 
@@ -176,3 +178,11 @@ export function gameClock(game, serverNow)
     if (game.ends_at) return { kind: 'limit', remainingMs: game.ends_at - serverNow };
     return { kind: 'open', elapsedMs: serverNow - game.head_start_ends_at };
 }
+
+/** How a game ended, in words */
+export const RESULT_TEXT = {
+    all_found: 'Everyone was found. Seekers win.',
+    time_up: 'Time’s up. Hiders win.',
+    host_ended: 'The host ended the game.',
+    no_hiders: 'No hiders left.'
+};

@@ -39,19 +39,16 @@ struct GameScreen: View {
         }
         // A permission that was refused can only be allowed again in iOS's
         // Settings: say which ones Manhunt needs there, then open its page
-        .alert("Allow it in Settings", isPresented: $model.showsSettingsHelp) {
+        .alert("Manhunt permissions", isPresented: $model.showsSettingsHelp) {
             Button("Open Settings") { model.openPhoneSettings() }
             Button("Not now", role: .cancel) {}
         } message: {
             Text("""
-            iOS only lets a blocked permission be allowed in Settings.
+            For Location, choose While Using the App and turn on Precise Location.
 
-            Manhunt needs:
-            • Location: While Using the App, with Precise Location on
-
-            And if you want them:
-            • Notifications: when players are found
-            • Camera: for scanning join codes
+            Optional permissions
+            • Notifications for tags and rejoin reminders
+            • Camera for invites and tags
             """)
         }
     }

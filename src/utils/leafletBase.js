@@ -12,6 +12,22 @@ export const STREET_ZOOM = 17;
 export const toLatLng = (p) => [p.latitude, p.longitude];
 export const hasPosition = (p) => p?.latitude != null && p?.longitude != null;
 
+// The play area's edge: a colour nothing else on the maps has (seekers and
+// the tracking line are orange, hiders green), on a dark band that keeps it
+// off the streets behind it
+export const PLAY_AREA_COLOUR = '#4db8ff';
+
+/** Draw the play area (its corners, or nothing) into a layer of a game's map */
+export function drawPlayArea(layer, playArea)
+{
+    if (!(playArea?.length >= 3)) return;
+    const corners = playArea.map(toLatLng);
+    L.polygon(corners, { color: '#07080d', weight: 7, opacity: 0.75, fill: false, interactive: false }).addTo(layer);
+    L.polygon(corners, {
+        color: PLAY_AREA_COLOUR, weight: 3, fillColor: PLAY_AREA_COLOUR, fillOpacity: 0.07, interactive: false, className: 'track-play-area'
+    }).addTo(layer);
+}
+
 /** A Leaflet map in `container` with the street tiles, at a world view */
 export function createMap(container, options = {})
 {

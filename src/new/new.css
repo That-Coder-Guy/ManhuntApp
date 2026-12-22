@@ -1,0 +1,2213 @@
+/* ============================================================
+   Manhunt — the new design (Settings › Appearance › New design)
+
+   DIRECTION
+   • Product   A phone game for playing manhunt outdoors, held in one hand,
+               often at a run, often in the dark.
+   • Character Bare, exact, readable at arm's length.
+   • World     A luminous watch dial and a compass at night.
+   • Moment    The dial: the seeker's points at a hider, the hider's closes
+               as a seeker does. Same place, same size, on both sides.
+   • Signature The line under the clock that runs out with the time.
+
+   RULES THIS FILE FOLLOWS
+   • Three parts on every screen: a strip that only tells, one thing in the
+     middle, and everything to press at the bottom, where a thumb is. The
+     dock's buttons never move.
+   • No cards. Space and type size separate things, then a hairline.
+   • One filled button at a time. It is orange for a seeker, green for a
+     hider, off-white when nobody has a side.
+   • Colour means something: orange seekers, green hiders, blue the play
+     area, red a warning.
+   • Only transform and opacity move (and the hider's ring, a small drawing
+     that changes once a second). One curve, 150 or 300 ms. Nothing loops.
+   • The .nd- classes exist only in this design. What it shares with the
+     classic one (index.css) is restyled under :root.design-new.
+   ============================================================ */
+
+:root.design-new {
+  --seek: #ff7b2c;
+  --hide: #4cc38a;
+  /* One typeface: its figures line up as they are */
+  --font-mono: var(--font-sans);
+
+  /* Near-black graphite: the ground at night, with the figures on it */
+  --ink-0: #050607;
+  --ink-1: #0a0b0c;
+  --ink-2: #141617;
+  --ink-3: #1d1f21;
+  --ink-4: #2a2d30;
+  --text-1: #f4f5f2;
+  --text-2: #b1b5b8;
+  --text-3: #94999d;
+  --hairline-color: rgba(244, 245, 242, 0.1);
+  --negative: #ff7a7d;
+
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-track: 0.75rem;
+  --radius-small: 0.5rem;
+  --edge-padding: var(--space-4);
+
+  --ion-background-color-rgb: 10, 11, 12;
+  --ion-text-color-rgb: 244, 245, 242;
+
+  /* (kept under another name, for the sheets: they start below it) */
+  --nd-safe-top: var(--ion-safe-area-top, 0px);
+}
+
+/* Nobody has a side: the accent is off-white */
+:root.design-new,
+:root.design-new.ios,
+:root.design-new.md {
+  --accent: #f4f5f2;
+  --accent-hover: #ffffff;
+  --accent-pressed: #cfd2d0;
+  --on-accent: #0a0b0c;
+  --ion-color-primary: #f4f5f2;
+  --ion-color-primary-rgb: 244, 245, 242;
+  --ion-color-primary-contrast: #0a0b0c;
+  --ion-color-primary-contrast-rgb: 10, 11, 12;
+  --ion-color-primary-shade: #cfd2d0;
+  --ion-color-primary-tint: #ffffff;
+}
+
+:root.design-new[data-side="seeker"] {
+  --accent: #ff7b2c;
+  --accent-hover: #ff8c47;
+  --accent-pressed: #e8691c;
+  --ion-color-primary: #ff7b2c;
+  --ion-color-primary-rgb: 255, 123, 44;
+  --ion-color-primary-shade: #e8691c;
+  --ion-color-primary-tint: #ff8c47;
+}
+
+:root.design-new[data-side="hider"] {
+  --accent: #4cc38a;
+  --accent-hover: #5ed09a;
+  --accent-pressed: #3cae77;
+  --ion-color-primary: #4cc38a;
+  --ion-color-primary-rgb: 76, 195, 138;
+  --ion-color-primary-shade: #3cae77;
+  --ion-color-primary-tint: #5ed09a;
+}
+
+/* ===== THE FRAME: strip, stage, dock ===== */
+.nd-content {
+  --padding-start: 0px;
+  --padding-end: 0px;
+  --padding-top: 0px;
+  --padding-bottom: 0px;
+}
+
+.nd-head {
+  padding-top: var(--ion-safe-area-top, 0px);
+}
+
+.nd-head::after {
+  display: none;
+}
+
+.nd-strip-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.625rem var(--edge-padding-right) 0.375rem var(--edge-padding-left);
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.nd-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.nd-clock {
+  font-size: 1.625rem;
+  line-height: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.nd-clock-word,
+.nd-role,
+.nd-edge {
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+}
+
+.nd-clock-word {
+  margin-inline-start: calc(-1 * var(--space-1));
+  color: var(--text-3);
+}
+
+.nd-role {
+  font-weight: 600;
+  color: var(--hide);
+}
+
+.nd-strip--seeker .nd-role {
+  color: var(--seek);
+}
+
+.nd-edge {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+
+/* Beside a lobby's name, it's the name that gives way */
+.nd-title + .nd-edge {
+  flex: none;
+}
+
+/* The time left, as a line that runs out */
+.nd-time-rule {
+  display: block;
+  height: 2px;
+  background: var(--ink-3);
+}
+
+.nd-time-rule > span {
+  display: block;
+  height: 100%;
+  background: var(--hide);
+  transform-origin: left center;
+}
+
+/* (over a whole game its steps are a tenth of a pixel: gliding between them
+   would only keep the phone drawing) */
+.nd-time-rule--glides > span {
+  transition: transform 500ms linear;
+}
+
+.nd-strip--seeker .nd-time-rule > span {
+  background: var(--seek);
+}
+
+/* Outside the play area: its own place and colour, so the big figure below
+   always means the same thing */
+/* (all the room the band takes, its margin too, is this one's to measure) */
+.nd-band-space {
+  display: flow-root;
+}
+
+.nd-outside {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--space-2));
+  min-height: 3.5rem;
+  margin: var(--space-2) var(--space-2) 0;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: #6b1a1f;
+  color: #ffffff;
+  font: inherit;
+  text-align: start;
+  animation: nd-drop var(--dur-enter) var(--ease);
+}
+
+/* Back in: it says so for a moment, then goes */
+.nd-outside--back {
+  margin-bottom: 0;
+  background: var(--ink-3);
+  animation: none;
+}
+
+.nd-outside--back > ion-icon {
+  color: var(--hide);
+}
+
+.nd-outside > ion-icon,
+.nd-way-back {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 1.75rem;
+  fill: currentColor;
+}
+
+.nd-outside-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nd-outside-what {
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+}
+
+.nd-outside strong {
+  font-size: var(--fs-title);
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+:root.design-new .nd-head .connection-banner {
+  background: var(--ink-3);
+  border: 0;
+}
+
+/* For a screen reader only */
+.nd-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nd-stage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  animation: nd-rise var(--dur-enter) var(--ease);
+}
+
+/* The row above the dock: what goes with this view (back, the switch) */
+.nd-context {
+  container-type: inline-size;
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--edge-padding-right) var(--space-1) var(--edge-padding-left);
+}
+
+.nd-context > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.nd-context-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 3rem;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--ink-2);
+  color: var(--text-1);
+  font: 500 var(--fs-body) / 1.375rem var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.nd-context > button.nd-context-btn:not(.nd-context-btn--wide) {
+  flex: 0 0 auto;
+}
+
+.nd-context-btn ion-icon {
+  flex: none;
+  font-size: 1.25rem;
+  color: var(--text-2);
+}
+
+.nd-chevron {
+  flex: none;
+  font-size: 1.125rem;
+  color: var(--text-3);
+}
+
+.nd-context-btn--wide .nd-chevron {
+  margin-inline-start: auto;
+}
+
+.nd-context-btn:active,
+.nd-dock-btn:active {
+  background: var(--ink-4);
+  transform: scale(0.97);
+}
+
+ion-footer.nd-dock {
+  container-type: inline-size;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2) calc(var(--space-2) + var(--ion-safe-area-right, 0px)) calc(var(--space-2) + var(--ion-safe-area-bottom, 0px)) calc(var(--space-2) + var(--ion-safe-area-left, 0px));
+  border-top: 0;
+}
+
+ion-footer.nd-dock::before {
+  display: none;
+}
+
+.nd-dock-btn {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 4rem;
+  min-height: 3.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-2);
+  font: 500 var(--fs-meta) / 1rem var(--font-sans);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.nd-dock-icon {
+  position: relative;
+  display: flex;
+}
+
+.nd-dock-icon ion-icon {
+  font-size: 1.5rem;
+  color: var(--text-1);
+}
+
+.nd-dock-icon .toolbar-badge {
+  top: -0.375rem;
+  right: -0.625rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.625rem;
+  background: var(--text-1);
+  color: var(--ink-1);
+  font: 600 0.75rem / 1.25rem var(--font-sans);
+  animation: nd-pop var(--dur-enter) var(--ease);
+}
+
+/* The main button, with its hint inside it */
+.nd-dock .phase-footer {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-content: stretch;
+  min-width: 0;
+  min-height: 3.5rem;
+  padding: 0;
+}
+
+.nd-dock .phase-footer > ion-button {
+  grid-area: 1 / 1;
+  width: 100%;
+  --border-radius: var(--radius-card);
+  --background: var(--accent);
+  --background-hover: var(--accent-hover);
+  --background-hover-opacity: 1;
+  --background-activated: var(--accent-pressed);
+  --background-activated-opacity: 1;
+  --color: var(--on-accent);
+  --box-shadow: none;
+  --padding-start: var(--space-2);
+  --padding-end: var(--space-2);
+  height: 100%;
+  min-height: 3.5rem;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nd-dock .phase-footer > ion-button.button-disabled {
+  --background: var(--ink-2);
+  --color: var(--text-2);
+}
+
+.nd-dock .phase-footer > ion-button > ion-icon {
+  display: none;
+}
+
+/* (the label moves up by the hint's own height) */
+.nd-dock .phase-footer > ion-button:has(+ .phase-footer-hint) {
+  --padding-top: 0px;
+  --padding-bottom: 1.125rem;
+}
+
+.nd-dock .phase-footer > ion-button + .phase-footer-hint {
+  grid-area: 1 / 1;
+  align-self: end;
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: auto;
+  margin: 0;
+  padding: 2rem var(--space-2) 0.5rem;
+  font-size: var(--fs-meta);
+  line-height: 1rem;
+  font-weight: 500;
+  white-space: normal;
+  color: var(--on-accent);
+  pointer-events: none;
+}
+
+.nd-dock .phase-footer > ion-button.button-disabled + .phase-footer-hint {
+  color: var(--text-3);
+}
+
+.nd-dock .phase-footer-waiting,
+.nd-dock .phase-footer-waiting + .phase-footer-hint {
+  margin: 0;
+  height: auto;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  white-space: normal;
+}
+
+.nd-dock .phase-footer:has(.phase-footer-waiting) {
+  align-content: center;
+}
+
+/* ===== THE LOBBY ===== */
+.nd-lobby {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--edge-padding-right) var(--space-2) var(--edge-padding-left);
+}
+
+.nd-area {
+  position: relative;
+  flex: 1 0 auto;
+  height: min(14rem, 28vh);
+  max-height: 20rem;
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.nd-area > .nd-area-map {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  pointer-events: none;
+}
+
+.nd-area > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.nd-area-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  cursor: pointer;
+}
+
+.nd-area .leaflet-control-container {
+  display: none;
+}
+
+.nd-area-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  text-decoration: none;
+  color: var(--text-3);
+}
+
+.nd-section {
+  margin: 0;
+  padding: var(--space-2) 0;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.nd-players {
+  flex: 0 0 auto;
+}
+
+.nd-meta {
+  margin: 0;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-3);
+}
+
+.nd-self {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+}
+
+.nd-self > .nd-meta {
+  flex: none;
+}
+
+:root.design-new .nd-self .profile-card.name-card {
+  --min-height: 3.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 3.5rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.nd-self .profile-row {
+  padding: 0;
+}
+
+.nd-self .avatar--lg {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.nd-self .avatar--lg .avatar-initials {
+  font-size: var(--fs-caption);
+}
+
+/* An empty picture asks for one; a picture is its own button */
+.nd-self .profile-avatar-hint {
+  bottom: -5px;
+  padding: 0 5px;
+  border: 0;
+  background: var(--ink-4);
+  color: var(--text-1);
+  font-size: 0.75rem;
+}
+
+/* The name reads as a name, on the line that says it can be written on */
+.nd-self .name-field-label {
+  display: none;
+}
+
+:root.design-new .nd-self .name-card ion-input {
+  --padding-start: 0;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--ink-4);
+  border-radius: 0;
+  font-weight: 500;
+}
+
+:root.design-new .nd-self .name-card ion-input.has-focus {
+  border-bottom-color: var(--accent);
+}
+
+.nd-players ion-item.targets-item {
+  --min-height: 3.5rem;
+}
+
+.nd-players .targets-item-stack > * + ion-item {
+  border-top: 0;
+}
+
+.nd-players .avatar:not(.avatar--lg) {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.nd-players .avatar-initials {
+  font-size: var(--fs-caption);
+}
+
+:root.design-new ion-item.targets-item ion-button.row-menu-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+:root.design-new .avatar-dot {
+  background: var(--ink-1);
+}
+
+:root.design-new ion-modal .avatar-dot {
+  background: var(--ink-2);
+}
+
+:root.design-new .nd-context > .settings-row.name-card {
+  --background: transparent;
+  --min-height: 3rem;
+  --padding-start: var(--space-4);
+  --inner-padding-end: var(--space-2);
+  height: 3rem;
+  background: var(--ink-2);
+  border: 0;
+  border-radius: var(--radius-control);
+}
+
+.nd-context .settings-row ion-label {
+  margin: 0;
+}
+
+.nd-context .settings-row .settings-row-icon {
+  flex: none;
+  margin-inline-end: var(--space-3);
+  font-size: 1.25rem;
+  color: var(--text-2);
+}
+
+/* The rules in two lines, whole, rather than in one that's cut short */
+.nd-context .settings-row ion-label p.player-freshness {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--fs-meta);
+  line-height: 1.125rem;
+  white-space: normal;
+  color: var(--text-1);
+}
+
+/* ===== THE SEEKER'S LIST: the distances, as large as there's room for ===== */
+.nd-figure {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+
+.nd-figure-small {
+  font-size: 0.5em;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.nd-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  line-height: 1.375rem;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.nd-warning {
+  color: var(--negative);
+}
+
+.nd-hiders {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+}
+
+.nd-hiders-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.nd-hider {
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4rem;
+  max-height: 14rem;
+  padding: var(--space-2) var(--edge-padding-right) var(--space-2) var(--edge-padding-left);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.nd-hider + .nd-hider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--edge-padding-left);
+  right: var(--edge-padding-right);
+  border-top: var(--hairline);
+}
+
+.nd-hider:active {
+  background: var(--ink-2);
+}
+
+.nd-hider .avatar {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.nd-hider .avatar-initials {
+  font-size: var(--fs-caption);
+}
+
+.nd-hider-words {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nd-hider-words .nd-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nd-hider .nd-figure {
+  flex: none;
+  font-size: 2.25rem;
+}
+
+.nd-hiders[data-size="medium"] .nd-figure {
+  font-size: 2.75rem;
+}
+
+.nd-hiders[data-size="small"] .nd-chevron {
+  display: none;
+}
+
+/* The nearest one leads; an old position is quieter */
+.nd-hider:not(:first-child) .nd-figure,
+.nd-hider--stale .nd-figure {
+  color: var(--text-2);
+}
+
+.nd-hider .nd-figure--none,
+.nd-hiders[data-size] .nd-hider .nd-figure--none {
+  font-size: 2rem;
+  color: var(--text-3);
+}
+
+/* Up to three: the distance gets a line of its own under the name */
+@container (min-height: 24rem) {
+  .nd-hiders[data-size="large"] .nd-hider {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-content: center;
+    row-gap: var(--space-1);
+    min-height: 7.5rem;
+  }
+
+  .nd-hiders[data-size="large"] .nd-figure {
+    grid-area: 2 / 1 / 3 / 4;
+    font-size: clamp(3.5rem, 21cqw, 6rem);
+  }
+
+  .nd-hiders[data-size="large"] .nd-chevron {
+    grid-area: 1 / 3;
+  }
+}
+
+.nd-empty {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  text-align: center;
+  font-size: var(--fs-title);
+  line-height: 1.75rem;
+  color: var(--text-2);
+}
+
+.nd-empty p {
+  margin: 0;
+}
+
+/* ===== THE DIAL ===== */
+.nd-track,
+.nd-view {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.nd-dial-room {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+
+.nd-dial {
+  --rim: -42cqi;
+  position: relative;
+  width: min(100cqw - 1.5rem, 100cqh - 0.75rem, 27rem);
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+
+.nd-dial > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.nd-dial-middle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1cqi;
+  /* (clear of the arrow, whichever way it points) */
+  padding: 0 26cqi;
+  text-align: center;
+  pointer-events: none;
+}
+
+.nd-dial-middle > p {
+  margin: 0;
+}
+
+.nd-dial .nd-figure {
+  font-size: clamp(2.25rem, 19cqi, 5.5rem);
+}
+
+.nd-dial-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  height: auto;
+  font-size: min(var(--fs-body), 7cqi);
+  line-height: 1.375;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.nd-dial-label .nd-name {
+  font-size: inherit;
+}
+
+.nd-dial-note {
+  font-size: min(var(--fs-caption), 6cqi);
+  line-height: 1.25rem;
+  text-wrap: balance;
+  color: var(--text-2);
+}
+
+.nd-dial-note strong {
+  display: block;
+  font-size: min(var(--fs-title), 8cqi);
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* (the way has a line of its own) */
+.nd-dial-way-dot {
+  display: none;
+}
+
+.nd-tick {
+  stroke: var(--text-3);
+  stroke-width: 0.75;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+
+.nd-tick--major {
+  stroke: var(--text-1);
+  stroke-width: 1.25;
+  opacity: 1;
+}
+
+.nd-cardinal {
+  fill: var(--text-2);
+  font: 500 9.5px var(--font-sans);
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+
+.nd-cardinal--north {
+  fill: var(--text-1);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+/* Which way you face: lit once that's towards the hider */
+.nd-ahead {
+  stroke: var(--text-1);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke var(--dur-fast) var(--ease);
+}
+
+/* (by then the hider's face covers the mark itself, so what's in sight says it) */
+.nd-dial--on-course .nd-ahead {
+  stroke: var(--seek);
+}
+
+.nd-dial--on-course .nd-figure,
+.nd-dial--on-course .nd-figure-small {
+  color: var(--seek);
+}
+
+.nd-arrow {
+  fill: var(--seek);
+  transform-origin: 100px 38px;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.nd-dial--on-course .nd-arrow {
+  transform: scale(1.3);
+}
+
+.nd-spread {
+  fill: none;
+  stroke: var(--seek);
+  stroke-width: 9;
+  opacity: 0.4;
+}
+
+.nd-dial--stale .nd-arrow,
+.nd-dial--stale .nd-spread {
+  opacity: 0.35;
+}
+
+/* The hider's face, on the rim where they are. Upright: turned back as far
+   as the rim has turned it (SeekerDial paints both) */
+.nd-dial-face {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+
+.nd-dial-face .avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 13cqi;
+  height: 13cqi;
+  margin: -6.5cqi 0 0 -6.5cqi;
+  border: 3px solid var(--hide);
+  background: var(--ink-3);
+  outline: 4px solid var(--ink-1);
+}
+
+.nd-dial--stale .nd-dial-face .avatar {
+  border-color: var(--text-3);
+}
+
+.nd-dial-face .avatar-initials {
+  color: var(--text-1);
+}
+
+.nd-dial-ask {
+  position: absolute;
+  left: 50%;
+  bottom: 12cqi;
+  height: 2.75rem;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--text-1);
+  color: var(--ink-1);
+  font: 600 var(--fs-caption) / 1 var(--font-sans);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
+/* The hider's: nothing round it while the seekers are far, closed when one is here */
+.nd-near-track,
+.nd-near {
+  fill: none;
+  stroke-width: 10;
+}
+
+.nd-near-track {
+  stroke: var(--ink-3);
+}
+
+.nd-near {
+  stroke: #a85626;
+  transform: rotate(-90deg);
+  transform-box: view-box;
+  transform-origin: center;
+  transition: stroke-dasharray 900ms var(--ease), stroke-dashoffset 900ms var(--ease), stroke var(--dur-enter) var(--ease), opacity var(--dur-enter) var(--ease);
+}
+
+.nd-dial--danger .nd-near {
+  stroke: var(--seek);
+}
+
+.nd-near-fill {
+  fill: var(--seek);
+  opacity: 0;
+  transition: opacity var(--dur-enter) var(--ease);
+}
+
+.nd-dial--danger .nd-near-fill {
+  opacity: 0.16;
+}
+
+.nd-dial--hider .nd-dial-middle {
+  gap: 2cqi;
+  padding: 0 14cqi;
+}
+
+.nd-dial--hider .nd-figure {
+  font-size: clamp(3rem, 27cqi, 7.5rem);
+}
+
+.nd-dial--hider .nd-dial-label {
+  color: var(--text-2);
+}
+
+.nd-dial-words {
+  font-size: clamp(1.75rem, 10cqi, 2.75rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-1);
+}
+
+.nd-dial--danger .nd-dial-note {
+  font-size: var(--fs-body);
+  line-height: 1.375rem;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* Under either dial or a map: one line, always there, so nothing shifts */
+.nd-hint {
+  flex: none;
+  min-height: 1.25rem;
+  margin: 0;
+  padding: var(--space-1) var(--edge-padding);
+  text-align: center;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+  color: var(--text-3);
+}
+
+/* (a second line would come out of the dial's room) */
+.nd-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* (most phones know at once: then it's never seen) */
+.nd-hint-wait {
+  animation: nd-fade 300ms var(--ease) 700ms backwards;
+}
+
+.nd-hint--danger {
+  font-weight: 600;
+  color: var(--seek);
+}
+
+/* Next to no room: the distance is what stays */
+@container (max-height: 11rem) {
+  .nd-dial-note {
+    display: none;
+  }
+
+  .nd-dial .nd-figure,
+  .nd-dial--hider .nd-figure {
+    font-size: 24cqi;
+  }
+}
+
+.nd-hint--hidden {
+  font-weight: 600;
+  color: var(--hide);
+}
+
+/* ===== MAPS: edge to edge ===== */
+:root.design-new .nd-view .track-map-wrap,
+:root.design-new .nd-stage .replay-map-wrap {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Who and how far, in one line over the map */
+.nd-view .compass-readout {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-2) var(--edge-padding-right) var(--space-2) var(--edge-padding-left);
+}
+
+.nd-view .compass-player-name {
+  justify-content: flex-start;
+  font-size: var(--fs-body);
+}
+
+.nd-view .compass-freshness {
+  grid-area: 2 / 1;
+  height: 1.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+}
+
+.nd-view .compass-freshness .compass-cardinal-direction {
+  font-weight: 600;
+}
+
+.nd-view .compass-distance-display {
+  grid-area: 1 / 2 / 3 / 3;
+  height: auto;
+  font-family: var(--font-sans);
+  font-size: 2.5rem;
+  line-height: 2.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* The tools: thumb-sized, together, at the bottom of the map */
+:root.design-new .track-map-tools {
+  top: auto;
+  bottom: var(--space-6);
+}
+
+:root.design-new .track-map-fit,
+:root.design-new .track-map-me,
+:root.design-new .track-map-align {
+  box-sizing: border-box;
+  height: 2.75rem;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--ink-2);
+  color: var(--text-1);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+:root.design-new .track-map-me,
+:root.design-new .track-map-align {
+  width: 2.75rem;
+}
+
+:root.design-new .leaflet-container .leaflet-control-zoom a {
+  width: 2.75rem;
+  height: 2.75rem;
+  line-height: 2.75rem;
+}
+
+:root.design-new .track-map-tools > button:active {
+  transform: scale(0.94);
+}
+
+:root.design-new .track-map-me:disabled {
+  color: var(--text-3);
+}
+
+:root.design-new .track-map-me--on,
+:root.design-new .track-map-align--on {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+:root.design-new .track-map-me--on {
+  color: var(--accent);
+}
+
+:root.design-new .track-map-fit--active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Faces on the pins; the tracked one is the face from the dial's rim */
+.track-pin-disc > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+:root.design-new .track-pin--tracked .track-pin-disc {
+  box-shadow: 0 0 0 3px rgba(10, 11, 12, 0.7);
+}
+
+:root.design-new .leaflet-tooltip.track-seeker-name,
+:root.design-new .track-pin-label,
+:root.design-new .track-map-waiting {
+  background: rgba(10, 11, 12, 0.88);
+}
+
+/* ===== THE HIDER'S JAMMER, beside the switch ===== */
+.nd-context > .abilities-btn {
+  gap: var(--space-2);
+  height: 3rem;
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.nd-context > .abilities-btn:active {
+  background: var(--ink-4);
+  transform: scale(0.97);
+}
+
+.nd-context > .abilities-btn > ion-icon {
+  font-size: 1.25rem;
+}
+
+/* The state says what it is ("Jammer ready"), so its name would say it twice */
+.nd-context .abilities-btn-title,
+.nd-context .abilities-btn-more {
+  display: none;
+}
+
+.nd-context .abilities-btn-status {
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  line-height: 1.125rem;
+  text-align: start;
+  white-space: normal;
+}
+
+/* The time left goes under it */
+.nd-context .abilities-btn-dot {
+  display: none;
+}
+
+.nd-context .abilities-btn-left {
+  display: block;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+:root.design-new ion-popover.lobby-menu::part(content) {
+  border-radius: var(--radius-card);
+}
+
+:root.design-new ion-popover.lobby-menu {
+  --background: var(--ink-3);
+}
+
+:root.design-new ion-popover.abilities-menu {
+  --width: min(22.5rem, calc(100vw - 2 * var(--space-4)));
+}
+
+:root.design-new ion-list.lobby-menu-list ion-item {
+  --min-height: 3.25rem;
+  --background-hover: var(--ink-4);
+}
+
+:root.design-new .abilities ion-item.jam-card {
+  --background: transparent;
+  border: 0;
+}
+
+:root.design-new .abilities .jam-row {
+  padding: 0 var(--space-1);
+}
+
+:root.design-new ion-button.jam-btn {
+  --border-radius: var(--radius-control);
+  --padding-start: 0.75rem;
+  --padding-end: 0.75rem;
+  height: 3rem;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+/* ===== RESULTS AND REPLAY ===== */
+.nd-results,
+.nd-stage .replay-screen {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nd-results-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--edge-padding-right) var(--space-4) var(--edge-padding-left);
+}
+
+.nd-result {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--space-2);
+}
+
+.nd-result-why {
+  font-size: var(--fs-title);
+  line-height: 1.75rem;
+  color: var(--text-2);
+}
+
+.nd-result-who {
+  font-size: clamp(2.5rem, 14vw, 4rem);
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.nd-result--none .nd-result-who {
+  font-size: clamp(2rem, 10vw, 3rem);
+}
+
+.nd-result--seeker .nd-result-who {
+  color: var(--seek);
+}
+
+.nd-result--hider .nd-result-who {
+  color: var(--hide);
+}
+
+.nd-results .nd-section {
+  margin-top: var(--space-6);
+}
+
+.nd-found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nd-found li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.75rem;
+}
+
+.nd-found li + li {
+  border-top: var(--hairline);
+}
+
+.nd-found .avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.nd-found .found-list-name {
+  flex: 1 1 auto;
+}
+
+.nd-found .nd-found-time {
+  font-family: var(--font-sans);
+  font-size: 1.75rem;
+  line-height: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+
+.nd-stage .replay-screen {
+  gap: 0;
+}
+
+.nd-stage .replay-screen > .track-bar {
+  position: absolute;
+  z-index: 1001;
+  top: var(--space-3);
+  right: var(--space-3);
+  width: auto;
+  pointer-events: none;
+}
+
+.nd-stage .replay-legend {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  background: rgba(10, 11, 12, 0.88);
+}
+
+.nd-stage .replay-caption {
+  flex: none;
+  height: auto;
+  padding: var(--space-3) var(--edge-padding) 0;
+}
+
+.nd-stage .replay-event {
+  font-size: var(--fs-title);
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+.nd-stage .replay-slider {
+  flex: none;
+  height: 2.75rem;
+  margin: 0 var(--edge-padding);
+}
+
+.nd-stage .replay-slider input[type="range"] {
+  height: 2.75rem;
+}
+
+.nd-stage .replay-mark {
+  top: 0.375rem;
+  height: 0.5rem;
+}
+
+.nd-stage .replay-controls {
+  container-type: inline-size;
+  flex: none;
+  gap: var(--space-2);
+  padding: 0 var(--edge-padding) var(--space-1);
+}
+
+.nd-stage .replay-controls > .nd-context-btn {
+  padding: 0 var(--space-3);
+}
+
+.nd-stage .replay-play,
+.nd-stage .replay-speed {
+  height: 3rem;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--ink-2);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.nd-stage .replay-play:active,
+.nd-stage .replay-speed:active {
+  transform: scale(0.95);
+}
+
+.nd-stage .replay-play {
+  order: 1;
+  flex: none;
+  width: 4rem;
+  font-size: 1.375rem;
+}
+
+.nd-stage .replay-speed,
+.nd-stage .replay-clock {
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+}
+
+.nd-stage .replay-clock {
+  text-align: end;
+  white-space: nowrap;
+}
+
+:root.design-new .replay-key--seeker::before,
+:root.design-new .replay-pin--seeker .replay-pin-disc,
+:root.design-new .replay-mark--found {
+  background: var(--seek);
+}
+
+/* ===== HOME ===== */
+.nd-home {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  max-width: 30rem;
+  margin-inline: auto;
+  padding: calc(var(--space-4) + var(--ion-safe-area-top, 0px)) var(--edge-padding-right) calc(var(--space-3) + var(--ion-safe-area-bottom, 0px)) var(--edge-padding-left);
+}
+
+.nd-home > * {
+  flex: none;
+}
+
+.nd-wordmark {
+  margin: 0;
+  font-size: clamp(2.75rem, 17vw, 5rem);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.nd-needle-room {
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+
+.nd-needle {
+  width: min(76cqw, 78cqh);
+  aspect-ratio: 1;
+  overflow: visible;
+}
+
+/* No room to be anything but clutter */
+@container (max-height: 7rem) {
+  .nd-needle {
+    display: none;
+  }
+}
+
+.nd-needle-tip { fill: var(--seek); }
+.nd-needle-tail { fill: var(--ink-4); }
+.nd-needle-hub { fill: var(--ink-1); }
+.nd-needle-hider {
+  fill: var(--hide);
+  animation: nd-fade 600ms var(--ease) 250ms backwards;
+}
+
+.nd-needle-swing {
+  transform: rotate(45deg);
+  transform-box: view-box;
+  transform-origin: center;
+  animation: nd-swing 900ms var(--ease);
+}
+
+.nd-rejoin {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 5.75rem;
+  margin-bottom: var(--space-2);
+}
+
+.nd-rejoin > .nd-section {
+  flex: none;
+}
+
+.nd-rejoin .rejoin-list {
+  gap: 0;
+}
+
+.nd-rejoin .rejoin-row {
+  min-height: 3.5rem;
+}
+
+.nd-rejoin .rejoin-name {
+  font-size: var(--fs-title);
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+.nd-rejoin .scroll-list-thumb {
+  right: calc(var(--edge-padding) / -2 - 1.5px);
+}
+
+/* One way in: what to type, and the button that takes you there, in one field */
+.nd-way {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  height: 3.5rem;
+  margin-top: var(--space-2);
+  padding: var(--space-1);
+  border-radius: var(--radius-card);
+  background: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hairline-color);
+}
+
+.nd-way:focus-within {
+  box-shadow: inset 0 0 0 1px var(--text-3);
+}
+
+.nd-way ion-input {
+  --padding-start: var(--space-3);
+  --padding-end: var(--space-2);
+  --padding-top: 0;
+  --padding-bottom: 0;
+  --placeholder-color: var(--text-3);
+  --placeholder-opacity: 1;
+  --highlight-height: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 3rem;
+  height: 3rem;
+  font-size: var(--fs-body);
+}
+
+:root.design-new .nd-home ion-button {
+  --background: var(--ink-4);
+  --background-hover: var(--ink-4);
+  --background-activated: var(--ink-3);
+  --background-activated-opacity: 1;
+  --border-radius: var(--radius-control);
+  --padding-start: var(--space-3);
+  --padding-end: var(--space-3);
+  --color: var(--text-1);
+  flex: none;
+  min-width: 5.5rem;
+  height: 3rem;
+  min-height: 0;
+  margin: 0;
+  font-weight: 600;
+}
+
+:root.design-new .nd-home ion-button.nd-lead {
+  --background: var(--accent);
+  --background-hover: var(--accent-hover);
+  --background-activated: var(--accent-pressed);
+  --color: var(--on-accent);
+}
+
+.nd-home-foot {
+  container-type: inline-size;
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.nd-home-foot > * {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 var(--space-2);
+}
+
+.nd-home .home-version {
+  flex: none;
+  padding: var(--space-3) 0 0;
+}
+
+.nd-home .home-version > p:first-child {
+  font-family: var(--font-sans);
+}
+
+/* ===== WHAT BOTH DESIGNS SHARE: sheets, lists, switches ===== */
+:root.design-new ion-segment.role-segment {
+  height: 3rem;
+  padding-block: 2px;
+  border: 0;
+}
+
+:root.design-new ion-modal ion-segment.role-segment {
+  background: var(--ink-1);
+}
+
+:root.design-new ion-segment-button::before {
+  opacity: 0;
+}
+
+:root.design-new ion-segment.role-segment::before {
+  top: 2px;
+  bottom: 2px;
+  border: 0;
+  box-shadow: none;
+}
+
+:root.design-new ion-segment.role-segment ion-segment-button {
+  --padding-start: var(--space-1);
+  --padding-end: var(--space-1);
+  font-size: var(--fs-caption);
+}
+
+:root.design-new ion-modal {
+  --border-radius: var(--radius-card);
+}
+
+/* On a phone a sheet comes up from the bottom and stops short of the top, so
+   the clock stays in sight; one with little in it is only as tall as that */
+@media (max-width: 767px) and (min-height: 501px) {
+  :root.design-new ion-modal:not(.permissions-dialog, .chat-viewer) {
+    --nd-sheet: 100%;
+    --height: min(var(--nd-sheet), calc(100% - 3.25rem - var(--nd-safe-top)));
+    --ion-safe-area-top: 0px;
+    --border-radius: var(--radius-card) var(--radius-card) 0 0;
+    align-items: flex-end;
+  }
+
+  :root.design-new ion-modal[data-testid="tag-code-modal"] {
+    --nd-sheet: calc(27rem + var(--ion-safe-area-bottom, 0px));
+  }
+
+  :root.design-new ion-modal[data-testid="share-modal"] {
+    --nd-sheet: calc(37rem + var(--ion-safe-area-bottom, 0px));
+  }
+}
+
+:root.design-new ion-modal ion-toolbar,
+:root.design-new ion-toolbar {
+  --border-width: 0;
+}
+
+:root.design-new ion-modal ion-toolbar ion-title,
+:root.design-new ion-toolbar.toolbar--back ion-title {
+  padding-inline: 4.25rem;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+/* Settings, as lines of text on the page, not cards */
+:root.design-new ion-list.settings-list.list-inset.list-inset,
+:root.design-new ion-list.permission-list.list-inset.list-inset,
+:root.design-new ion-modal ion-list.list-inset.list-inset {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+:root.design-new ion-list.settings-list ion-item,
+:root.design-new ion-list.permission-list ion-item {
+  --padding-start: 0;
+  --inner-padding-end: 0;
+}
+
+:root.design-new .setting-help {
+  padding-inline: 0;
+}
+
+:root.design-new .settings-section {
+  margin-inline: 0;
+  margin-bottom: 0;
+}
+
+:root.design-new ion-list.list-inset.list-inset {
+  margin-block: 0;
+}
+
+:root.design-new .settings-group-title {
+  font-size: var(--fs-title);
+  line-height: 1.75rem;
+}
+
+/* (off, a switch is still a switch: its track shows on any ground) */
+:root.design-new ion-toggle {
+  --track-background: var(--ink-4);
+  --handle-background-checked: var(--on-accent);
+}
+
+/* The way forward in a sheet is the filled button */
+:root.design-new ion-toolbar ion-buttons ion-button.toolbar-primary {
+  --background: var(--accent);
+  --background-hover: var(--accent-hover);
+  --background-activated: var(--accent-pressed);
+  --color: var(--on-accent);
+  --padding-start: var(--space-4);
+  --padding-end: var(--space-4);
+  --border-radius: var(--radius-control);
+}
+
+/* The play area is blue while it's drawn too */
+:root.design-new .pa-outline {
+  stroke: #4db8ff;
+  fill: #4db8ff;
+}
+
+:root.design-new .pa-vertex span {
+  background: #4db8ff;
+  color: var(--ink-1);
+}
+
+:root.design-new .pa-midpoint span {
+  border-color: #4db8ff;
+}
+
+/* Three spaces from the name to the time, as in index.css: this typeface's
+   space is 0.47 of its digits, not as wide as one */
+:root.design-new .chat-time {
+  padding-inline-start: calc(1.416ch - var(--space-2));
+}
+
+/* (two reactions still fit side by side in the narrowest message) */
+:root.design-new .chat-meta {
+  min-width: 5.5rem;
+}
+
+:root.design-new .chat-reactions {
+  gap: 0.1875rem;
+}
+
+:root.design-new .chat-reaction {
+  gap: 0.125rem;
+  padding: 0 0.25rem;
+}
+
+/* (too long for its field, what to type ends in an ellipsis) */
+:root.design-new :is(input, textarea):placeholder-shown {
+  text-overflow: ellipsis;
+}
+
+:root.design-new ion-toast {
+  --background: var(--text-1);
+  --color: var(--ink-1);
+  --border-width: 0;
+  --button-color: var(--ink-1);
+  font-weight: 500;
+}
+
+/* (clear of the clock: a player looking for the time finds it) */
+:root.design-new ion-toast.found-toast {
+  --max-width: 26rem;
+  margin-top: 3.25rem;
+}
+
+:root.design-new ion-alert .alert-wrapper {
+  background: var(--ink-3);
+  border: 0;
+}
+
+/* Can't join, removed, loading: words on the page, and what to press at the bottom */
+:root.design-new .page-column {
+  box-sizing: border-box;
+  min-height: 100%;
+  justify-content: flex-end;
+}
+
+:root.design-new .page-column > ion-card {
+  background: none;
+  border: 0;
+  margin-block: 0;
+}
+
+:root.design-new .page-column ion-card-header,
+:root.design-new .page-column ion-card-content {
+  padding-inline: 0;
+}
+
+:root.design-new .page-column ion-card-content > ion-button:first-of-type {
+  margin-top: var(--space-4);
+}
+
+:root.design-new .page-column ion-card-title {
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  font-weight: 600;
+}
+
+/* ===== MOTION ===== */
+@keyframes nd-rise {
+  from { opacity: 0; transform: translateY(0.75rem); }
+}
+
+@keyframes nd-drop {
+  from { opacity: 0; transform: translateY(-0.75rem); }
+}
+
+@keyframes nd-pop {
+  from { opacity: 0; transform: scale(0.5); }
+}
+
+@keyframes nd-fade {
+  from { opacity: 0; }
+}
+
+@keyframes nd-swing {
+  from { transform: rotate(-30deg); }
+}
+
+/* What travels between the list, the dial and the map (motion.js): the
+   figure, the name and the face are the same things in each */
+.nd-travels .nd-figure,
+.nd-track .nd-dial:not(.nd-dial--hider) .nd-figure,
+.nd-track .compass-distance-display { view-transition-name: nd-figure; }
+
+.nd-travels .nd-name,
+.nd-track .compass-player-name-text { view-transition-name: nd-name; }
+
+.nd-travels .nd-face,
+.nd-dial-face .nd-face,
+.nd-track[data-testid="compass-screen"] .track-pin--tracked .track-pin-disc { view-transition-name: nd-face; }
+
+/* Only those travel. Were the page itself part of it, no tap would land
+   anywhere until it was over; the rest of a new view fades in by itself */
+:root.design-new {
+  view-transition-name: none;
+}
+
+.nd-view > *,
+.nd-hiders-list,
+.nd-track > .nd-context,
+.nd-results-scroll,
+.nd-stage .replay-screen {
+  animation: nd-fade 240ms var(--ease);
+}
+
+/* The view on its way out, while its picture is taken (motion.js): it fades
+   over the new one. (One of these is on the screen at a time) */
+:root.design-new[data-leaving] :is(.nd-view, .nd-hiders, .nd-results-scroll, .nd-stage .replay-screen) {
+  view-transition-name: nd-leaving;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-old(nd-leaving) {
+  animation-duration: 160ms;
+}
+
+/* The same words on both sides: one copy travels, not two in a cross-fade.
+   (The old one is there alone until the new one is) */
+::view-transition-old(nd-figure),
+::view-transition-old(nd-name) {
+  display: none;
+}
+
+::view-transition-old(nd-figure):only-child,
+::view-transition-old(nd-name):only-child {
+  display: block;
+}
+
+::view-transition-new(nd-figure),
+::view-transition-new(nd-name) {
+  animation: none;
+}
+
+::view-transition-old(nd-figure),
+::view-transition-new(nd-figure),
+::view-transition-old(nd-name),
+::view-transition-new(nd-name) {
+  height: 100%;
+  width: auto;
+}
+
+:root.design-new.reduce-motion :is(.nd-stage, .nd-view > *, .nd-hiders-list, .nd-track > .nd-context, .nd-results-scroll, .replay-screen, .nd-outside, .nd-hint-wait, .toolbar-badge, .nd-needle-swing, .nd-needle-hider) {
+  animation: none;
+}
+
+:root.design-new.reduce-motion :is(.nd-time-rule > span, .nd-near, .nd-near-fill, .nd-ahead, .nd-arrow,
+  .nd-context-btn, .nd-dock-btn, .abilities-btn, .nd-hider, .track-map-tools > button, .replay-play, .replay-speed) {
+  transition: none;
+}
+
+/* ===== SMALL AND SIDEWAYS ===== */
+/* Narrow in letters, not in pixels: a small phone, or a larger text size.
+   What an icon already says loses its word (it is still read out), and the
+   main button keeps its hint only while that says why it can't be pressed */
+@container (max-width: 27rem) {
+  .nd-dock .phase-footer > ion-button.button-disabled:has(+ .phase-footer-hint--long) {
+    --padding-bottom: 2.25rem;
+    min-height: 4.75rem;
+  }
+}
+
+@container (max-width: 22rem) {
+  .nd-stage .replay-clock-of {
+    display: none;
+  }
+
+  .nd-dock .phase-footer > ion-button:not(.button-disabled) + .phase-footer-hint--long {
+    display: none;
+  }
+
+  .nd-dock .phase-footer > ion-button:not(.button-disabled):has(+ .phase-footer-hint--long) {
+    --padding-bottom: 0px;
+  }
+
+  .abilities-btn-what:has(~ .abilities-btn-left) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .abilities-btn-what:has(~ .abilities-btn-left) + .abilities-btn-standing {
+    display: inline-block;
+    text-transform: capitalize;
+  }
+
+  /* Only as wide as its words: the switch beside it needs the room for "Seekers" */
+  .nd-context > .abilities-btn {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 9rem;
+  }
+}
+
+/* A larger text size on a phone of the usual width: the label or its hint
+   goes over two lines */
+@media (min-width: 360px) {
+  @container (max-width: 21rem) {
+    .nd-dock .phase-footer > ion-button.button-disabled:has(+ .phase-footer-hint) {
+      --padding-bottom: 2.5rem;
+      min-height: 5rem;
+    }
+  }
+}
+
+@container (max-width: 21rem) {
+  .nd-context .settings-row .settings-row-icon,
+  .nd-dock .phase-footer > ion-button:not(.button-disabled) + .phase-footer-hint {
+    display: none;
+  }
+
+  .nd-dock .phase-footer > ion-button:not(.button-disabled):has(+ .phase-footer-hint) {
+    --padding-bottom: 0px;
+  }
+}
+
+@container (max-width: 17.5rem) {
+  .nd-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .nd-context-btn,
+  .nd-stage .replay-controls > .nd-context-btn {
+    padding: 0 var(--space-3);
+  }
+
+  .nd-home-foot ion-icon {
+    display: none;
+  }
+
+  .nd-context > .abilities-btn {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 7rem;
+  }
+
+  .nd-dock .phase-footer > ion-button {
+    white-space: normal;
+  }
+
+  .nd-dock .phase-footer > ion-button.button-disabled:has(+ .phase-footer-hint) {
+    --padding-bottom: 2.5rem;
+    min-height: 5rem;
+  }
+}
+
+@media (max-width: 359px) {
+  :root.design-new {
+    --edge-padding: var(--space-3);
+  }
+
+  .nd-dock-btn {
+    width: 3.25rem;
+  }
+
+  .nd-strip:not(.nd-strip--seeker, .nd-strip--hider) .nd-strip-row {
+    min-height: 2.75rem;
+  }
+
+  .nd-stage .replay-clock-of {
+    display: none;
+  }
+}
+
+/* Lying down: the picture on the left, its switch beside it on the right */
+/* (an upright phone with its keyboard up can be wider than it is tall, but not this wide) */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 520px) {
+  .nd-context {
+    container-type: normal;
+  }
+
+  .nd-stage .replay-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-rows: 1fr auto auto auto;
+  }
+
+  .nd-stage .replay-map-wrap {
+    grid-area: 1 / 1 / 5 / 2;
+    min-height: 0;
+  }
+
+  .nd-stage .replay-screen > .track-bar {
+    right: calc(20rem + var(--space-3));
+  }
+
+  .nd-stage .replay-clock-of {
+    display: none;
+  }
+
+  .nd-stage .replay-caption { grid-area: 2 / 2; }
+  .nd-stage .replay-slider { grid-area: 3 / 2; }
+  .nd-stage .replay-controls { grid-area: 4 / 2; }
+
+  /* The code whole, without scrolling to it */
+  :root.design-new .share-lede {
+    margin-block: 0 var(--space-3);
+  }
+
+  :root.design-new .share-qr img,
+  :root.design-new .share-qr-placeholder {
+    width: min(15rem, 54vh);
+  }
+
+  .nd-track {
+    flex-direction: row;
+  }
+
+  .nd-track > .nd-context {
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 15rem;
+    padding-inline-start: 0;
+  }
+
+  .nd-track > .nd-context > * {
+    flex: 0 0 3rem;
+    width: 100%;
+  }
+
+  .nd-track > .nd-context > button.nd-context-btn:not(.nd-context-btn--wide) {
+    flex: 0 0 3rem;
+  }
+
+  .nd-lobby {
+    flex-direction: row;
+    gap: var(--space-4);
+  }
+
+  .nd-lobby > .nd-area {
+    position: sticky;
+    top: 0;
+    flex: 1 1 0;
+    height: auto;
+  }
+
+  .nd-lobby > .nd-players {
+    flex: 1 1 0;
+  }
+
+  .nd-wordmark {
+    font-size: 2.5rem;
+  }
+}

@@ -1,13 +1,13 @@
 import { IonAlert } from '@ionic/react';
 import { useInstallOffer, dismissInstallOffer, installApp } from '../utils/install';
 
-const WHY = 'It opens full screen like an app, and can tell you when players are found.';
+const WHY = 'Play full screen and get alerts when players are found.';
 
 // What to do, for each way this browser installs (src/utils/install.js)
 const HOW = {
     prompt: '',
-    ios: ' Tap the Share button, then Add to Home Screen.',
-    menu: ' Open your browser’s menu and choose Add to Home screen (or Install app).'
+    ios: ' Tap Share, then Add to Home Screen.',
+    menu: ' In your browser’s menu, choose Add to Home screen or Install app.'
 };
 
 /** The first-visit offer to add Manhunt to the Home Screen */

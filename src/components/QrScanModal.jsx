@@ -22,17 +22,21 @@ const SCAN_STATUS = {
 };
 
 const STATUS_MESSAGES = {
-    [SCAN_STATUS.UNSUPPORTED]: "This browser can't open the camera here. Camera access needs a secure (https) connection.",
-    [SCAN_STATUS.DENIED]: 'Camera access was blocked. Allow the camera for this site, then try again.',
-    [SCAN_STATUS.ERROR]: "Couldn't start the camera. Close anything else using it and try again."
+    [SCAN_STATUS.UNSUPPORTED]: "Camera unavailable. Open Manhunt over HTTPS.",
+    [SCAN_STATUS.DENIED]: 'Camera blocked. Allow camera access for this site and retry.',
+    [SCAN_STATUS.ERROR]: "Camera unavailable. Close other camera apps and retry."
 };
 
 /**
- * Camera viewfinder that reads a lobby invite QR code and hands the decoded
- * text back to the caller. The stream is opened when the sheet finishes
+ * Camera viewfinder that reads a QR code (a lobby invite, unless told
+ * otherwise) and hands the decoded text back to the caller. `noCamera` is
+ * what to do instead, shown when the camera can't be used. The stream is opened when the sheet finishes
  * presenting and torn down on dismiss, so the camera is never left running.
  */
-function QrScanModal({ isOpen, onClose, onScan })
+function QrScanModal({
+    isOpen, onClose, onScan,
+    title = 'Scan invite', hint = 'Point your camera at the invite code', noCamera = null
+})
 {
     const [status, setStatus] = useState(SCAN_STATUS.STARTING);
 
@@ -99,7 +103,7 @@ function QrScanModal({ isOpen, onClose, onScan })
         context.drawImage(video, 0, 0, width, height);
 
         const frame = context.getImageData(0, 0, width, height);
-        // Invite codes are always dark-on-light, so skip the inverted pass
+        // The app's codes are always dark-on-light, so skip the inverted pass
         const result = jsQR(frame.data, width, height, { inversionAttempts: 'dontInvert' });
         if (!result?.data) return;
 
@@ -173,7 +177,7 @@ function QrScanModal({ isOpen, onClose, onScan })
         >
             <IonHeader>
                 <IonToolbar>
-                    <IonTitle>Scan invite</IonTitle>
+                    <IonTitle>{title}</IonTitle>
                     <IonButtons slot="end">
                         <IonButton data-testid="qr-scan-close" onClick={onClose}>Close</IonButton>
                     </IonButtons>
@@ -203,8 +207,11 @@ function QrScanModal({ isOpen, onClose, onScan })
 
                 {status === SCAN_STATUS.SCANNING && (
                     <IonNote className="qr-scan-hint">
-                        Point the camera at the invite QR code
+                        {hint}
                     </IonNote>
+                )}
+                {message && noCamera && (
+                    <IonNote className="qr-scan-hint" data-testid="qr-scan-instead">{noCamera}</IonNote>
                 )}
 
                 {(status === SCAN_STATUS.DENIED || status === SCAN_STATUS.ERROR) && (

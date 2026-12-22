@@ -125,7 +125,7 @@ function PlayAreaMap({ ref, points, onChange, editable = false, you = null, maxC
         layer.clearLayers();
         if (!points.length) return;
 
-        const style = { color: '#ff7b2c', weight: 2, fillColor: '#ff7b2c', fillOpacity: 0.12, interactive: false };
+        const style = { color: '#ff7b2c', weight: 2, fillColor: '#ff7b2c', fillOpacity: 0.12, interactive: false, className: 'pa-outline' };
         const latlngs = points.map(toLatLng);
         const shape = points.length >= 3
             ? L.polygon(latlngs, style)

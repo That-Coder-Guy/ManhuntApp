@@ -10,7 +10,7 @@ function loadImage(file)
         const url = URL.createObjectURL(file);
         const image = new Image();
         image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
-        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That picture couldn't be opened. Try a JPEG or PNG.")); };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Can’t open picture. Try JPEG or PNG.")); };
         image.src = url;
     });
 }
@@ -22,7 +22,7 @@ export async function fileToAvatar(file)
 
     const image = await loadImage(file);
     const side = Math.min(image.naturalWidth, image.naturalHeight);
-    if (!side) throw new Error("That picture couldn't be opened. Try a JPEG or PNG.");
+    if (!side) throw new Error("Can’t open picture. Try JPEG or PNG.");
 
     const canvas = document.createElement('canvas');
     canvas.width = SIZE_PX;
@@ -39,7 +39,7 @@ export async function fileToAvatar(file)
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
         if (dataUrl.length <= MAX_CHARS) return dataUrl;
     }
-    throw new Error('That picture is too detailed to use. Try another one.');
+    throw new Error('Picture too large. Choose another.');
 }
 
 /** Up to two initials for a placeholder avatar */

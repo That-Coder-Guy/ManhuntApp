@@ -71,7 +71,15 @@ function useSmoothAngle(angle, paint)
         }
     }, [angle, repaint, step]);
 
-    useEffect(() => () => cancelAnimationFrame(motion.current.frame), []);
+    useEffect(() =>
+    {
+        const m = motion.current;
+        return () =>
+        {
+            cancelAnimationFrame(m.frame);
+            m.frame = 0; // (or, mounted again, it would wait for that frame for ever)
+        };
+    }, []);
 
     return repaint;
 }

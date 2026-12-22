@@ -5,6 +5,7 @@
  *
  *   npm run test:e2e                     every suite (pass/fail)
  *   npm run test:e2e -- found camera     just those suites
+ *   npm run test:e2e -- --design=new     with the new design turned on
  *   npm run audit:ui                     the layout, legibility and text
  *                                        position audits (reports to read,
  *                                        not pass/fail)
@@ -35,12 +36,14 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..', '..');
-const OUT = path.join(HERE, 'output');
-const PUSH_LOG = path.join(OUT, 'pushes.jsonl');
 const SUITE_TIMEOUT_MS = 6 * 60 * 1000;
 
 const args = process.argv.slice(2);
 const audits = args.includes('--audits');
+// Which design to turn on (Settings, New design); each has its own output
+const design = args.includes('--design=new') ? 'new' : 'classic';
+const OUT = path.join(HERE, design === 'new' ? 'output-new' : 'output');
+const PUSH_LOG = path.join(OUT, 'pushes.jsonl');
 const folder = path.join(HERE, audits ? 'audits' : 'suites');
 const available = readdirSync(folder).filter((f) => f.endsWith('.mjs')).map((f) => f.replace(/\.mjs$/, '')).sort();
 const wanted = args.filter((a) => !a.startsWith('--'));
@@ -89,7 +92,9 @@ const base = `http://localhost:${game.server.address().port}`;
 console.log(`▸ Game server on ${base}\n`);
 
 // The suites' line to this process: POST { lobby_id, socket_id, seeker } names
-// (or un-names) the player on that connection as one to seek
+// (or un-names) the player on that connection as one to seek. With
+// { lobby_id, away_min } instead, everyone who is disconnected there has been
+// for that long, and the server's sweep runs
 const control = http.createServer((req, res) =>
 {
     let body = '';
@@ -99,6 +104,15 @@ const control = http.createServer((req, res) =>
         let asked = null;
         try { asked = JSON.parse(body); } catch { /* answered below */ }
         const lobby = asked && game.lobbies.get(asked.lobby_id);
+        if (lobby && asked.away_min)
+        {
+            for (const player of [...lobby.players.values(), ...lobby.away.values()])
+            {
+                if (!player.connected) player.disconnected_at = Date.now() - asked.away_min * 60_000;
+            }
+            game.cleanupExpired();
+            return res.writeHead(200).end('ok');
+        }
         const found = lobby && [...lobby.players].find(([, player]) => player.socket_id === asked.socket_id);
         if (!found) return res.writeHead(404).end('No such player');
         if (asked.seeker === false) wantedSeekers.delete(found[0]);
@@ -117,7 +131,7 @@ function runOne(name)
         const child = spawn(process.execPath, [path.join(folder, `${name}.mjs`)], {
             cwd: HERE,
             stdio: 'inherit',
-            env: { ...process.env, E2E_BASE: base, E2E_OUT: OUT, E2E_PUSH_LOG: PUSH_LOG, E2E_CONTROL: controlBase }
+            env: { ...process.env, E2E_BASE: base, E2E_OUT: OUT, E2E_DESIGN: design, E2E_PUSH_LOG: PUSH_LOG, E2E_CONTROL: controlBase }
         });
         const timer = setTimeout(() => { console.error(`✗ ${name} timed out`); child.kill('SIGKILL'); }, SUITE_TIMEOUT_MS);
         child.on('exit', (code) =>

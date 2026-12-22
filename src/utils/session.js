@@ -72,6 +72,22 @@ export function loadSession(lobbyId)
     return { playerToken: data?.playerToken ?? null, hostKey: data?.hostKey ?? null };
 }
 
+/** Every lobby this phone has been in lately, newest first: `[{ lobbyId, playerToken }]` */
+export function listSessions()
+{
+    prune();
+    try {
+        return Object.keys(localStorage)
+            .filter((key) => key.startsWith(PREFIX))
+            .map((key) => ({ lobbyId: key.slice(PREFIX.length), data: read(key) }))
+            .filter(({ data }) => data)
+            .sort((a, b) => b.data.timestamp - a.data.timestamp)
+            .map(({ lobbyId, data }) => ({ lobbyId, playerToken: data.playerToken ?? null }));
+    } catch {
+        return [];
+    }
+}
+
 /** Merge fields into this lobby's session */
 export function updateSession(lobbyId, patch)
 {
@@ -80,13 +96,13 @@ export function updateSession(lobbyId, patch)
 }
 
 /**
- * Forget the player token. The host key is kept unless `everything` is set,
- * so a creator whose player expired still gets the host role back on rejoin.
+ * Forget the player token, but not that this phone was in the lobby: the home
+ * page offers it for as long as it is going, and a creator keeps the host key
+ * that gives them the role back. `everything` forgets the lobby altogether.
  */
 export function clearSession(lobbyId, { everything = false } = {})
 {
     const key = keyFor(lobbyId);
-    const hostKey = read(key)?.hostKey;
-    if (everything || !hostKey) remove(key);
-    else write(key, { hostKey });
+    if (everything) remove(key);
+    else write(key, { hostKey: read(key)?.hostKey });
 }

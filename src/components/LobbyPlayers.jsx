@@ -10,9 +10,10 @@ import { playerFreshness, playerName } from '../utils/players';
  * has picked its seekers (`showRoles`), their side. For the host, each other
  * player gets a menu: make host, remove, and during a game (`canMove`) move
  * them to the other side. `showFreshness` adds "updated 12s ago" (during a
- * game).
+ * game). `selfRow` (the new design's lobby) is what your own row holds: your
+ * picture and name, to change where they stand. That row then comes first.
  */
-function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, showFreshness = false, showRoles = true, canMove = false })
+function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, showFreshness = false, showRoles = true, canMove = false, selfRow = null })
 {
     const now = useNow(1000, showFreshness);
     const [menuFor, setMenuFor] = useState(null);
@@ -21,10 +22,11 @@ function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, s
 
     // Host first, then in joining order
     const sorted = [...players].sort((a, b) =>
-        ((b.player_id === hostId) - (a.player_id === hostId)) || (a.player_id - b.player_id));
+        (selfRow && (b.player_id === selfId) - (a.player_id === selfId))
+        || ((b.player_id === hostId) - (a.player_id === hostId)) || (a.player_id - b.player_id));
 
     const run = (action) => action().catch((err) => setError(err.status === 'network_error'
-        ? "Couldn't reach the server. Check your connection and try again."
+        ? "Can’t reach the server. Check your connection."
         : err.message || 'That didn’t work. Try again.'));
 
     const target = menuFor && players.find((p) => p.player_id === menuFor);
@@ -41,6 +43,16 @@ function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, s
                         showRoles && (player.is_seeker ? 'Seeker' : 'Hider'),
                         showFreshness ? label : offline && 'Offline'
                     ].filter(Boolean).join(' · ');
+
+                    if (selfRow && isSelf)
+                    {
+                        return (
+                            <div key={player.player_id} className="nd-self" data-testid="lobby-player" data-player-id={player.player_id}>
+                                {selfRow}
+                                <span className="nd-meta">you{isPlayerHost && ' · Host'}</span>
+                            </div>
+                        );
+                    }
 
                     return (
                         <IonItem
@@ -61,7 +73,7 @@ function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, s
                                     <span className="row-name">{playerName(player)}</span>
                                     {isSelf && <span className="you-tag">you</span>}
                                 </h2>
-                                <p className="player-freshness">{meta}</p>
+                                {meta && <p className="player-freshness">{meta}</p>}
                             </IonLabel>
                             {isHost && !isSelf && (
                                 <IonButton
@@ -100,7 +112,7 @@ function LobbyPlayers({ players, selfId, hostId, isHost, avatars, hostActions, s
                 isOpen={!!confirmKick}
                 cssClass="kick-alert"
                 header={confirmKick ? `Remove ${playerName(confirmKick)}?` : ''}
-                message="They leave the lobby. They can only come back with the invite."
+                message="They’ll need an invite to rejoin."
                 buttons={[
                     { text: 'Cancel', role: 'cancel' },
                     { text: 'Remove', role: 'destructive', handler: () => run(() => hostActions.kickPlayer(confirmKick.player_id)) }
